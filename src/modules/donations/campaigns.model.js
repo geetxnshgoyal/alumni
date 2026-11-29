@@ -16,13 +16,14 @@ const AGGREGATE_FIELDS = `
   ), 0)::int AS "donorCount"
 `;
 
+// DATE columns go out as plain YYYY-MM-DD text: as JS Dates they shift a day across time zones.
 const COLUMNS = `c.campaign_id AS "campaignId",
                  c.created_by AS "createdBy",
                  c.title,
                  c.description,
                  c.goal_amount::float AS "goalAmount",
-                 c.start_date AS "startDate",
-                 c.end_date AS "endDate",
+                 TO_CHAR(c.start_date, 'YYYY-MM-DD') AS "startDate",
+                 TO_CHAR(c.end_date, 'YYYY-MM-DD') AS "endDate",
                  c.status,
                  c.created_at AS "createdAt",
                  c.updated_at AS "updatedAt",
@@ -45,8 +46,8 @@ async function create({ createdBy, title, description, goalAmount, startDate, en
     `INSERT INTO campaign (created_by, title, description, goal_amount, start_date, end_date, status)
      VALUES ($1, $2, $3, $4, $5, $6, $7)
      RETURNING campaign_id AS "campaignId", created_by AS "createdBy", title,
-               description, goal_amount::float AS "goalAmount", start_date AS "startDate",
-               end_date AS "endDate", status, created_at AS "createdAt"`,
+               description, goal_amount::float AS "goalAmount", TO_CHAR(start_date, 'YYYY-MM-DD') AS "startDate",
+               TO_CHAR(end_date, 'YYYY-MM-DD') AS "endDate", status, created_at AS "createdAt"`,
     [createdBy, title, description, goalAmount, startDate, endDate, status]
   );
   return rows[0];
