@@ -31,7 +31,7 @@ function updateNavigation() {
         <div style="display: flex; align-items: center; gap: 10px; padding-left: 6px; border-left: 1px solid var(--border);">
           <a href="#/profile" style="display:flex; align-items:center; gap:8px; text-decoration:none;">
             ${avatar(user, 34)}
-            <div style="display: flex; flex-direction: column;">
+            <div class="topbar-user-text">
               <span class="small" style="font-weight: 700; color: var(--text); line-height: 1.2;">${esc(user.fullName || user.email)}</span>
               <span style="font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase;">${esc(user.role || 'Member')}</span>
             </div>

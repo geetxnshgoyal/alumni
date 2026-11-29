@@ -13,7 +13,7 @@ export async function renderStories(container) {
     <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: var(--space-6); gap: 16px; flex-wrap: wrap;">
       <div>
         <span class="caption" style="color: var(--primary);">Alumni Journeys</span>
-        <h1 style="font-size: 28px; margin-top: 4px; margin-bottom: 6px;">Success Stories</h1>
+        <h1 class="page-title">Success Stories</h1>
         <p class="text-muted" style="max-width: 680px; margin: 0;">
           Inspiring career paths, tech innovations, and entrepreneurial journeys from graduates worldwide.
         </p>
@@ -142,7 +142,7 @@ export async function renderStories(container) {
                 <tr>
                   <td><strong>${esc(s.title)}</strong></td>
                   <td><span class="badge badge-info">${esc(s.category)}</span></td>
-                  <td class="small muted">${formatDateTime(s.createdAt)}</td>
+                  <td class="small muted nowrap">${formatDateTime(s.createdAt)}</td>
                   <td>${badge(s.status)}</td>
                   <td class="small muted">${s.reviewNote ? esc(s.reviewNote) : '—'}</td>
                   <td style="white-space: nowrap;">

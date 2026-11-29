@@ -22,13 +22,7 @@ export async function renderAuth(container) {
         <div class="card" style="box-shadow: var(--shadow-md); padding: var(--space-6);">
           <!-- GradLink Auth Header -->
           <div style="text-align: center; margin-bottom: var(--space-5);">
-            <div style="display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 12px;">
-              <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
-                <path d="M16 4L3 11L16 18L29 11L16 4Z" fill="#2457A7"/>
-                <path d="M7 14.5V21C7 24.5 11 27.5 16 27.5C21 27.5 25 24.5 25 21V14.5" stroke="#E8795B" stroke-width="2.5" stroke-linecap="round"/>
-                <circle cx="16" cy="12" r="2.5" fill="#F5C66A"/>
-              </svg>
-            </div>
+            <img src="/icon.svg" width="44" height="44" alt="" style="display: inline-block; margin-bottom: 12px;" />
             <h1 style="font-size: 24px; font-weight: 800; margin-bottom: 4px;">
               <span class="brand-grad">Grad</span><span class="brand-link">Link</span>
             </h1>

@@ -20,7 +20,7 @@ export async function renderNetwork(container) {
     <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: var(--space-6); gap: 16px; flex-wrap: wrap;">
       <div>
         <span class="caption" style="color: var(--primary);">Peer & Mentorship Network</span>
-        <h1 style="font-size: 28px; margin-top: 4px; margin-bottom: 6px;">Networking & Messages</h1>
+        <h1 class="page-title">Networking & Messages</h1>
         <p class="text-muted" style="max-width: 680px; margin: 0;">
           Grow your professional circle, connect with alumni mentors, exchange advice, and communicate in real-time.
         </p>

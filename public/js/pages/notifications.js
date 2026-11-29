@@ -24,7 +24,7 @@ export async function renderNotifications(container) {
         <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: var(--space-5); gap: 12px; flex-wrap: wrap;">
           <div>
             <span class="caption" style="color: var(--primary);">Activity Feed</span>
-            <h1 style="font-size: 26px; margin-top: 4px; margin-bottom: 4px;">Notifications</h1>
+            <h1 class="page-title">Notifications</h1>
             <p class="small text-muted" style="margin: 0;">
               ${unreadCount > 0 ? `You have <strong style="color: var(--primary);">${unreadCount}</strong> unread updates.` : 'You are all caught up!'}
             </p>
