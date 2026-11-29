@@ -249,6 +249,10 @@ function numberToWords(num) {
   return str.trim() + ' Rupees Only';
 }
 
+// Receipt HTML is served from our own origin, so user-supplied text must be escaped (stored XSS).
+const escapeHtml = (value) =>
+  String(value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+
 async function getReceipt(req, res, next) {
   try {
     const donation = await donations.findById(req.params.id);
@@ -316,9 +320,9 @@ async function getReceipt(req, res, next) {
     <div class="meta-grid">
       <div><strong>Receipt Number:</strong> ${receiptData.receiptNo}</div>
       <div><strong>Date of Issue:</strong> ${new Date(receiptData.issuedAt).toLocaleDateString()}</div>
-      <div><strong>Donor Name:</strong> ${receiptData.donorName}</div>
-      <div><strong>Campaign:</strong> ${receiptData.campaignTitle}</div>
-      <div><strong>Payment Reference:</strong> ${receiptData.gatewayPaymentId || 'N/A'}</div>
+      <div><strong>Donor Name:</strong> ${escapeHtml(receiptData.donorName)}</div>
+      <div><strong>Campaign:</strong> ${escapeHtml(receiptData.campaignTitle)}</div>
+      <div><strong>Payment Reference:</strong> ${escapeHtml(receiptData.gatewayPaymentId || 'N/A')}</div>
       <div><strong>Tax Exemption:</strong> Section 80G Eligible</div>
     </div>
 

@@ -446,6 +446,24 @@ describe('Donations & Payment Gateway API (#C2)', () => {
       expect(htmlRes.text).toContain(receiptRes.body.data.receiptNo);
     });
 
+    it('escapes donor-supplied text in the HTML receipt (no stored XSS)', async () => {
+      const evil = await createUser({
+        role: 'ALUMNI',
+        deptId: await createDepartment('XS', 'Xss Dept'),
+        fullName: '<script>alert(1)</script>',
+      });
+      const order = await api().post('/api/donations').set(auth(evil.token)).send({ campaignId: campaign.campaignId, amount: 500 });
+      const { donation } = order.body.data;
+      const checkout = await api().post(`/api/donations/${donation.donationId}/test-checkout`).set(auth(evil.token));
+      await api().post('/api/donations/verify').set(auth(evil.token)).send(checkout.body.data);
+
+      const res = await api().get(`/api/donations/${donation.donationId}/receipt?format=html`).set(auth(evil.token));
+
+      expect(res.status).toBe(200);
+      expect(res.text).not.toContain('<script>alert(1)</script>');
+      expect(res.text).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    });
+
     it('denies receipt with 400 if donation is not successful', async () => {
       const orderRes = await api()
         .post('/api/donations')
