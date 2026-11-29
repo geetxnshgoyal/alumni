@@ -15,6 +15,7 @@ export async function renderSurveys(container) {
           Participate in university surveys, curriculum evaluations, and alumni mentorship programs.
         </p>
       </div>
+      ${auth.isAdmin() ? '<button id="create-survey-btn" class="btn btn-primary">+ Create Survey</button>' : ''}
     </div>
 
     <div id="surveys-list"></div>
@@ -62,6 +63,7 @@ export async function renderSurveys(container) {
 
             <div style="padding-top:16px; border-top:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center;">
               <span class="small muted">Responses: <strong>${s.responseCount}</strong></span>
+              ${auth.isAdmin() && s.status === 'ACTIVE' ? `<button class="btn btn-sm btn-ghost close-survey-btn" data-id="${s.surveyId}">Close survey</button>` : ''}
               ${
                 s.hasResponded
                   ? `<button class="btn btn-sm btn-secondary view-resp-btn" data-id="${s.surveyId}">View Your Answers</button>`
@@ -82,7 +84,108 @@ export async function renderSurveys(container) {
     el.querySelectorAll('.view-resp-btn').forEach(btn => {
       btn.addEventListener('click', () => openViewResponseModal(btn.dataset.id));
     });
+
+    el.querySelectorAll('.close-survey-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Close this survey? No more responses will be accepted.')) return;
+        try {
+          await api.patch(`/surveys/${btn.dataset.id}/status`, { status: 'CLOSED' });
+          toast('Survey closed', 'success');
+          loadData();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    });
   }
+
+  const QUESTION_TYPES = { RATING: 'Rating (1–5)', SINGLE_CHOICE: 'Single choice', MULTI_CHOICE: 'Multiple choice', TEXT: 'Text answer' };
+
+  function questionBlock() {
+    return `
+      <div class="q-block" style="padding: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); display: grid; gap: 8px;">
+        <input type="text" class="q-text" required minlength="3" placeholder="Question text" aria-label="Question text" />
+        <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+          <select class="q-type" aria-label="Question type">
+            ${Object.entries(QUESTION_TYPES).map(([v, label]) => `<option value="${v}">${label}</option>`).join('')}
+          </select>
+          <label class="small" style="display: flex; gap: 6px; align-items: center;"><input type="checkbox" class="q-required" checked /> Required</label>
+          <button type="button" class="btn btn-ghost btn-sm q-remove">Remove</button>
+        </div>
+        <textarea class="q-options" rows="3" hidden placeholder="One option per line" aria-label="Options, one per line"></textarea>
+      </div>`;
+  }
+
+  function openCreateSurveyModal() {
+    const modalEl = container.querySelector('#survey-modal-container');
+    modalEl.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="modal" style="max-width: 680px; max-height: 85vh; overflow-y: auto;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:16px;">
+            <h2 style="font-size: 20px; font-weight: 700; margin: 0;">Create Survey</h2>
+            <button type="button" id="close-create-survey" class="btn btn-ghost btn-sm" style="font-size:18px;" aria-label="Close">✕</button>
+          </div>
+          <form id="create-survey-form" style="display:flex; flex-direction:column; gap:16px;">
+            <div class="field" style="margin:0;"><label for="cs-title">Title</label><input type="text" id="cs-title" required minlength="5" maxlength="200" /></div>
+            <div class="field" style="margin:0;"><label for="cs-desc">Description</label><textarea id="cs-desc" rows="2"></textarea></div>
+            <div id="cs-questions" style="display:grid; gap:12px;">${questionBlock()}</div>
+            <button type="button" id="cs-add-q" class="btn btn-secondary btn-sm" style="align-self:flex-start;">+ Add question</button>
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+              <button type="button" id="cs-cancel" class="btn btn-ghost">Cancel</button>
+              <button type="submit" class="btn btn-primary">Publish Survey</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+
+    const close = () => { modalEl.innerHTML = ''; };
+    const questionsEl = modalEl.querySelector('#cs-questions');
+    modalEl.querySelector('#close-create-survey').addEventListener('click', close);
+    modalEl.querySelector('#cs-cancel').addEventListener('click', close);
+    modalEl.querySelector('#cs-add-q').addEventListener('click', () => questionsEl.insertAdjacentHTML('beforeend', questionBlock()));
+
+    // Delegated: show options only for choice questions; keep at least one question.
+    questionsEl.addEventListener('change', (e) => {
+      if (!e.target.classList.contains('q-type')) return;
+      const opts = e.target.closest('.q-block').querySelector('.q-options');
+      opts.hidden = !e.target.value.endsWith('_CHOICE');
+      opts.required = !opts.hidden;
+    });
+    questionsEl.addEventListener('click', (e) => {
+      if (e.target.classList.contains('q-remove') && questionsEl.children.length > 1) e.target.closest('.q-block').remove();
+    });
+
+    modalEl.querySelector('#create-survey-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const questions = [...questionsEl.querySelectorAll('.q-block')].map((b, i) => ({
+        questionText: b.querySelector('.q-text').value.trim(),
+        questionType: b.querySelector('.q-type').value,
+        isRequired: b.querySelector('.q-required').checked,
+        position: i + 1,
+        options: b.querySelector('.q-options').hidden
+          ? []
+          : b.querySelector('.q-options').value.split('\n').map((o) => o.trim()).filter(Boolean),
+      }));
+      if (questions.some((q) => q.questionType.endsWith('_CHOICE') && q.options.length < 2)) {
+        toast('Choice questions need at least 2 options', 'error');
+        return;
+      }
+      try {
+        await api.post('/surveys', {
+          title: modalEl.querySelector('#cs-title').value.trim(),
+          description: modalEl.querySelector('#cs-desc').value.trim() || null,
+          questions,
+        });
+        toast('Survey published', 'success');
+        close();
+        loadData();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+  }
+
+  container.querySelector('#create-survey-btn')?.addEventListener('click', openCreateSurveyModal);
 
   async function openTakeSurveyModal(surveyId) {
     const modalEl = container.querySelector('#survey-modal-container');
