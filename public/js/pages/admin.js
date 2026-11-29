@@ -555,7 +555,7 @@ async function surveysTab(tab) {
                   </td>
                   <td>${badge(s.status)}</td>
                   <td><strong>${s.questionCount}</strong> questions</td>
-                  <td><strong style="color:var(--primary);">${s.responseCount}</strong> responses</td>
+                  <td><strong style="color:var(--primary);">${s.responseCount}</strong> ${s.responseCount === 1 ? 'response' : 'responses'}</td>
                   <td>
                     <button class="btn btn-sm btn-secondary view-analytics-btn" data-id="${s.surveyId}">
                       View Analytics
@@ -715,6 +715,11 @@ async function feedbackTab(tab) {
         const item = items.find(f => f.feedbackId == btn.dataset.id);
         if (!item) return;
 
+        // Mirrors the server rule: stay, or move one step OPEN -> IN_REVIEW -> CLOSED.
+        const NEXT_STATUS = { OPEN: 'IN_REVIEW', IN_REVIEW: 'CLOSED' };
+        const STATUS_LABELS = { OPEN: 'OPEN (Pending Review)', IN_REVIEW: 'IN_REVIEW (Under Investigation)', CLOSED: 'CLOSED (Resolved)' };
+        const allowedStatuses = [item.status, NEXT_STATUS[item.status]].filter(Boolean);
+
         const modalEl = tab.querySelector('#feedback-reply-modal');
         modalEl.innerHTML = `
           <div class="modal-backdrop">
@@ -736,9 +741,9 @@ async function feedbackTab(tab) {
                 <div class="field">
                   <label class="label">Update Status</label>
                   <select name="status" class="select">
-                    <option value="OPEN" ${item.status === 'OPEN' ? 'selected' : ''}>OPEN (Pending Review)</option>
-                    <option value="IN_REVIEW" ${item.status === 'IN_REVIEW' ? 'selected' : ''}>IN_REVIEW (Under Investigation)</option>
-                    <option value="CLOSED" ${item.status === 'CLOSED' ? 'selected' : ''}>CLOSED (Resolved)</option>
+                    ${allowedStatuses
+                      .map((s) => `<option value="${s}" ${s === item.status ? 'selected' : ''}>${STATUS_LABELS[s]}</option>`)
+                      .join('')}
                   </select>
                 </div>
 
