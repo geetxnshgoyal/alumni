@@ -23,6 +23,21 @@ export async function renderHome(container) {
     sampleCampaigns = [];
   }
 
+  // Real numbers for the stat row; a failed request shows "—" instead of a made-up figure.
+  // shortcut: sums the first 100 campaigns; add a stats endpoint if there are ever more.
+  const [campaignsRes, storiesRes, eventsRes] = await Promise.allSettled([
+    api.get('/campaigns', { limit: 100 }),
+    api.getPage('/stories', { limit: 1 }),
+    api.getPage('/events', { limit: 1 }),
+  ]);
+  const allCampaigns = campaignsRes.status === 'fulfilled' ? campaignsRes.value?.items || campaignsRes.value || [] : null;
+  const stats = {
+    raised: allCampaigns && allCampaigns.reduce((sum, c) => sum + (Number(c.amountRaised) || 0), 0),
+    activeCampaigns: allCampaigns && allCampaigns.filter((c) => c.status === 'ACTIVE').length,
+    stories: storiesRes.status === 'fulfilled' ? storiesRes.value?.pagination?.total : null,
+    events: eventsRes.status === 'fulfilled' ? eventsRes.value?.meta?.total : null,
+  };
+
   container.innerHTML = `
     <!-- Swiss Modernist Hero Banner -->
     <div class="hero-banner">
@@ -50,51 +65,23 @@ export async function renderHome(container) {
       </div>
     </div>
 
-    <!-- 4-Stat Metric Row -->
+    <!-- Live platform numbers (all from public endpoints) -->
     <div class="grid grid-4" style="margin-bottom: var(--space-6);">
+      ${[
+        ['Funds Raised', stats.raised == null ? '—' : `₹${stats.raised.toLocaleString('en-IN')}`, 'Successful donations, all campaigns'],
+        ['Active Campaigns', stats.activeCampaigns ?? '—', 'Open for contributions'],
+        ['Success Stories', stats.stories ?? '—', 'Published alumni journeys'],
+        ['Events', stats.events ?? '—', 'Reunions, talks and meetups'],
+      ]
+        .map(
+          ([label, value, sub]) => `
       <div class="stat-card">
-        <div class="stat-header">
-          <span class="stat-label">Alumni Network</span>
-          <div class="stat-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          </div>
-        </div>
-        <div class="stat-value">5,000+</div>
-        <div class="stat-sub">Across 6 Engineering Departments</div>
-      </div>
-
-      <div class="stat-card">
-        <div class="stat-header">
-          <span class="stat-label">Verified Alumni</span>
-          <div class="stat-icon" style="color: var(--success); background: var(--success-bg);">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-          </div>
-        </div>
-        <div class="stat-value" style="color: var(--success);">100%</div>
-        <div class="stat-sub">Admin-authenticated credentials</div>
-      </div>
-
-      <div class="stat-card">
-        <div class="stat-header">
-          <span class="stat-label">Endowment & Giving</span>
-          <div class="stat-icon" style="color: var(--secondary-coral); background: var(--secondary-coral-light);">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-          </div>
-        </div>
-        <div class="stat-value" style="color: var(--secondary-coral);">₹25,000+</div>
-        <div class="stat-sub">Raised for robotics & scholarships</div>
-      </div>
-
-      <div class="stat-card">
-        <div class="stat-header">
-          <span class="stat-label">Platform Core</span>
-          <div class="stat-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 7h10M7 12h10M7 17h10"/></svg>
-          </div>
-        </div>
-        <div class="stat-value" style="color: var(--primary);">2026 Ready</div>
-        <div class="stat-sub">Express 5 • PostgreSQL 16</div>
-      </div>
+        <div class="stat-header"><span class="stat-label">${label}</span></div>
+        <div class="stat-value">${value}</div>
+        <div class="stat-sub">${sub}</div>
+      </div>`
+        )
+        .join('')}
     </div>
 
     <!-- 2-Column Section -->
