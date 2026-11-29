@@ -79,6 +79,21 @@ describe('Surveys Module (#C5)', () => {
       expect(res.status).toBe(403);
     });
 
+    it('rejects a choice question with fewer than 2 options (400)', async () => {
+      const res = await api()
+        .post('/api/surveys')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({
+          title: 'Broken Choice Survey',
+          questions: [{ questionText: 'Pick one', questionType: 'SINGLE_CHOICE', options: ['Only one'] }]
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error.details).toEqual(
+        expect.arrayContaining([expect.objectContaining({ message: 'Choice questions need at least 2 options' })])
+      );
+    });
+
     it('lists surveys with question count and responded indicator', async () => {
       const res = await api()
         .get('/api/surveys')

@@ -8,6 +8,9 @@ const createQuestionSchema = z.object({
   isRequired: z.boolean().default(true),
   position: z.number().int().min(1).default(1),
   options: z.array(z.string().trim().min(1)).optional().default([])
+}).refine((q) => !q.questionType.endsWith('_CHOICE') || q.options.length >= 2, {
+  message: 'Choice questions need at least 2 options',
+  path: ['options'],
 });
 
 const createSurveySchema = z.object({
