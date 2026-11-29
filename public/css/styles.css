@@ -185,14 +185,12 @@ p:last-child { margin-bottom: 0; }
   text-decoration: none;
 }
 
+/* The mark carries its own blue tile, so the wrapper is just a sizing box */
 .brand-symbol-wrap {
-  width: 36px;
-  height: 36px;
-  background: var(--bg);
-  border-radius: var(--radius-sm);
+  width: 32px;
+  height: 32px;
   display: grid;
   place-items: center;
-  border: 1px solid var(--border);
 }
 
 .brand-text {
