@@ -1019,7 +1019,8 @@ tbody tr:hover {
   animation: fadeIn 0.15s ease-out;
 }
 
-.modal-card {
+.modal-card,
+.modal {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
