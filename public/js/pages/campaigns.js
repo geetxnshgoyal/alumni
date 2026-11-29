@@ -160,7 +160,7 @@ export async function renderCampaigns(container) {
 
             <div style="display: flex; justify-content: space-between; align-items: center; pt: 12px; border-top: 1px solid var(--border-subtle);">
               <span class="small muted" style="font-weight: 500;">
-                👥 ${c.donorCount || 0} supporters
+                👥 ${c.donorCount || 0} ${c.donorCount === 1 ? 'supporter' : 'supporters'}
                 ${c.donorCount ? `· <button type="button" class="btn-top-donors" data-id="${c.campaignId}" aria-expanded="false" style="background:none; border:0; padding:0; color:var(--primary); font:inherit; cursor:pointer;">🏆 Top donors</button>` : ''}
               </span>
               <button class="btn btn-sm btn-primary btn-donate" data-id="${c.campaignId}" data-title="${esc(c.title)}" data-desc="${esc(c.description)}">

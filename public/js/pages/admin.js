@@ -555,7 +555,7 @@ async function surveysTab(tab) {
                   </td>
                   <td>${badge(s.status)}</td>
                   <td><strong>${s.questionCount}</strong> questions</td>
-                  <td><strong style="color:var(--primary);">${s.responseCount}</strong> responses</td>
+                  <td><strong style="color:var(--primary);">${s.responseCount}</strong> ${s.responseCount === 1 ? 'response' : 'responses'}</td>
                   <td>
                     <button class="btn btn-sm btn-secondary view-analytics-btn" data-id="${s.surveyId}">
                       View Analytics

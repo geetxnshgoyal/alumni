@@ -41,6 +41,7 @@ export async function renderStories(container) {
       <button class="btn btn-sm ${activeCategory === 'STARTUP' ? 'btn-primary' : 'btn-secondary'} cat-btn" data-cat="STARTUP">Startups & Venture</button>
       <button class="btn btn-sm ${activeCategory === 'INNOVATION' ? 'btn-primary' : 'btn-secondary'} cat-btn" data-cat="INNOVATION">Engineering & Research</button>
       <button class="btn btn-sm ${activeCategory === 'LEADERSHIP' ? 'btn-primary' : 'btn-secondary'} cat-btn" data-cat="LEADERSHIP">Leadership</button>
+      <button class="btn btn-sm ${activeCategory === 'COMMUNITY' ? 'btn-primary' : 'btn-secondary'} cat-btn" data-cat="COMMUNITY">Community & Mentoring</button>
     </div>
 
     <div id="stories-list"></div>
