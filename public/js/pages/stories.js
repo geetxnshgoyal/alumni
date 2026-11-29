@@ -124,7 +124,7 @@ export async function renderStories(container) {
           <button id="my-empty-share-btn" class="btn btn-primary btn-sm">Submit Story</button>
         </div>
       `;
-      el.querySelector('#my-empty-share-btn')?.addEventListener('click', openSubmissionModal);
+      el.querySelector('#my-empty-share-btn')?.addEventListener('click', () => openSubmissionModal());
       return;
     }
 
@@ -136,7 +136,7 @@ export async function renderStories(container) {
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Title</th><th>Category</th><th>Submitted On</th><th>Moderation Status</th><th>Reviewer Note</th></tr></thead>
+            <thead><tr><th>Title</th><th>Category</th><th>Submitted On</th><th>Moderation Status</th><th>Reviewer Note</th><th>Actions</th></tr></thead>
             <tbody>
               ${stories.map(s => `
                 <tr>
@@ -145,6 +145,12 @@ export async function renderStories(container) {
                   <td class="small muted">${formatDateTime(s.createdAt)}</td>
                   <td>${badge(s.status)}</td>
                   <td class="small muted">${s.reviewNote ? esc(s.reviewNote) : '—'}</td>
+                  <td style="white-space: nowrap;">
+                    ${s.status === 'APPROVED'
+                      ? '<span class="small muted">Published</span>'
+                      : `<button type="button" class="btn btn-sm btn-ghost edit-story-btn" data-id="${s.storyId}">${s.status === 'REJECTED' ? 'Edit & resubmit' : 'Edit'}</button>
+                         <button type="button" class="btn btn-sm btn-ghost delete-story-btn" data-id="${s.storyId}">Delete</button>`}
+                  </td>
                 </tr>
               `).join('')}
             </tbody>
@@ -152,6 +158,22 @@ export async function renderStories(container) {
         </div>
       </div>
     `;
+
+    el.querySelectorAll('.edit-story-btn').forEach((btn) => {
+      btn.addEventListener('click', () => openSubmissionModal(stories.find((s) => s.storyId === Number(btn.dataset.id))));
+    });
+    el.querySelectorAll('.delete-story-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Delete this story? This cannot be undone.')) return;
+        try {
+          await api.delete(`/stories/${btn.dataset.id}`);
+          toast('Story deleted', 'success');
+          loadData();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    });
   }
 
   function openStoryModal(story) {
@@ -190,20 +212,21 @@ export async function renderStories(container) {
     modalEl.querySelector('#close-modal-btn').onclick = close;
   }
 
-  function openSubmissionModal() {
+  // With a story it edits that story; without one it submits a new story.
+  function openSubmissionModal(story) {
     const modalEl = container.querySelector('#story-modal-container');
     modalEl.innerHTML = `
       <div class="modal-backdrop">
         <div class="modal" style="max-width: 600px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-            <h2 style="font-size: 20px; font-weight: 700; margin: 0;">Share Your Journey</h2>
+            <h2 style="font-size: 20px; font-weight: 700; margin: 0;">${story ? 'Edit Your Story' : 'Share Your Journey'}</h2>
             <button id="close-submit-modal" class="btn btn-ghost btn-sm" style="font-size:18px;">✕</button>
           </div>
 
           <form id="submit-story-form" style="display:flex; flex-direction:column; gap:14px;">
             <div class="field">
               <label class="label">Story Title</label>
-              <input type="text" name="title" class="input" placeholder="e.g. Scaling Distributed Microservices at Google" required minlength="5" />
+              <input type="text" name="title" class="input" placeholder="e.g. Scaling Distributed Microservices at Google" required minlength="5" value="${esc(story?.title || '')}" />
             </div>
 
             <div class="field">
@@ -219,17 +242,17 @@ export async function renderStories(container) {
 
             <div class="field">
               <label class="label">Your Story / Experience</label>
-              <textarea name="body" class="textarea" style="min-height: 140px;" placeholder="Share your key career milestones, how campus prepared you, and practical advice for juniors..." required minlength="20"></textarea>
+              <textarea name="body" class="textarea" style="min-height: 140px;" placeholder="Share your key career milestones, how campus prepared you, and practical advice for juniors..." required minlength="20">${esc(story?.body || '')}</textarea>
             </div>
 
             <div class="field">
               <label class="label">Media / Portfolio URL (Optional)</label>
-              <input type="url" name="mediaUrl" class="input" placeholder="https://..." />
+              <input type="url" name="mediaUrl" class="input" placeholder="https://..." value="${esc(story?.mediaUrl || '')}" />
             </div>
 
             <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:8px;">
               <button type="button" id="cancel-submit-btn" class="btn btn-secondary">Cancel</button>
-              <button type="submit" class="btn btn-primary">Submit for Review</button>
+              <button type="submit" class="btn btn-primary">${story ? 'Save & Resubmit' : 'Submit for Review'}</button>
             </div>
           </form>
         </div>
@@ -241,6 +264,7 @@ export async function renderStories(container) {
     modalEl.querySelector('#cancel-submit-btn').onclick = close;
 
     const form = modalEl.querySelector('#submit-story-form');
+    if (story) form.elements.category.value = story.category;
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(form);
@@ -252,8 +276,9 @@ export async function renderStories(container) {
       };
 
       try {
-        await api.post('/stories', payload);
-        toast('Your story has been submitted for admin approval!', 'success');
+        if (story) await api.patch(`/stories/${story.storyId}`, payload);
+        else await api.post('/stories', payload);
+        toast(story ? 'Story updated and sent for review' : 'Your story has been submitted for admin approval!', 'success');
         close();
         activeTab = 'my';
         container.querySelector('#tab-my')?.classList.add('active');
@@ -266,7 +291,7 @@ export async function renderStories(container) {
   }
 
   // Setup Event Listeners
-  container.querySelector('#share-story-btn')?.addEventListener('click', openSubmissionModal);
+  container.querySelector('#share-story-btn')?.addEventListener('click', () => openSubmissionModal());
 
   container.querySelector('#tab-explore')?.addEventListener('click', () => {
     activeTab = 'explore';

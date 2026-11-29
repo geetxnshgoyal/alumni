@@ -32,6 +32,10 @@ describe('Campaigns API', () => {
       expect(logged).toHaveLength(1);
       expect(res.body.data.goalAmount).toBe(100000);
       expect(res.body.data.status).toBe('ACTIVE');
+      // Dates round-trip exactly (no time-zone shift), on create and on read
+      expect(res.body.data.startDate).toBe('2026-11-01');
+      const read = await api().get(`/api/campaigns/${res.body.data.campaignId}`);
+      expect(read.body.data.endDate).toBe('2026-12-31');
     });
 
     it('denies non-admin users with 403', async () => {

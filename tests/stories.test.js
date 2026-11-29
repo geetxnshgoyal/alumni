@@ -252,5 +252,25 @@ describe('Success Stories Module (#C4)', () => {
         .set('Authorization', `Bearer ${admin.token}`);
       expect(checkRes.status).toBe(404);
     });
+
+    it('editing a rejected story resubmits it for review', async () => {
+      const res = await api()
+        .post('/api/stories')
+        .set('Authorization', `Bearer ${alumni1.token}`)
+        .send({ title: 'Needs More Detail', body: 'A short first draft that the admin will reject for now.', category: 'CAREER' });
+      const storyId = res.body.data.storyId;
+      await api()
+        .patch(`/api/stories/${storyId}/review`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ status: 'REJECTED', reviewNote: 'Please add more detail' });
+
+      const edit = await api()
+        .patch(`/api/stories/${storyId}`)
+        .set('Authorization', `Bearer ${alumni1.token}`)
+        .send({ body: 'A much longer second draft with the detail the reviewer asked for.' });
+
+      expect(edit.status).toBe(200);
+      expect(edit.body.data.status).toBe('SUBMITTED');
+    });
   });
 });

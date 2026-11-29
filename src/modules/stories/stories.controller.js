@@ -125,7 +125,11 @@ async function updateStory(req, res, next) {
       throw new ApiError(400, 'Approved stories cannot be directly modified; contact an administrator');
     }
 
-    const updated = await stories.updateStory(storyId, req.valid?.body || req.body);
+    const changes = { ...(req.valid?.body || req.body) };
+    // An author fixing a rejected story resubmits it, so it goes back into the review queue.
+    if (story.status === 'REJECTED' && !isAdmin) changes.status = 'SUBMITTED';
+
+    const updated = await stories.updateStory(storyId, changes);
     res.json({ data: updated });
   } catch (err) {
     next(err);
