@@ -255,10 +255,10 @@ export async function renderCampaigns(container) {
                     <td>
                       ${
                         isSuccess
-                          ? `<a href="/api/donations/${d.donationId}/receipt?format=html" target="_blank" class="btn btn-sm btn-secondary" style="font-size: 12px; gap: 4px;">
+                          ? `<button type="button" class="btn btn-sm btn-secondary btn-receipt" data-id="${d.donationId}" style="font-size: 12px; gap: 4px;">
                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                                Receipt (80G)
-                             </a>`
+                             </button>`
                           : '<span class="muted small">—</span>'
                       }
                     </td>
@@ -270,8 +270,21 @@ export async function renderCampaigns(container) {
           </table>
         </div>
       `;
+      box.querySelectorAll('.btn-receipt').forEach((btn) => btn.addEventListener('click', () => openReceipt(btn.dataset.id)));
     } catch {
       box.innerHTML = '<p class="muted small">Could not load past donations.</p>';
+    }
+  }
+
+  // A plain link can't send the Bearer token, so fetch the receipt through the API client and open it.
+  async function openReceipt(donationId) {
+    const win = window.open('', '_blank'); // opened before the await so popup blockers allow it
+    try {
+      const html = await api.get(`/donations/${donationId}/receipt`, { format: 'html' });
+      win.location.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    } catch (err) {
+      win?.close();
+      toast(err.message || 'Could not open receipt', 'error');
     }
   }
 
