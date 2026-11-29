@@ -143,7 +143,7 @@ export async function renderCampaigns(container) {
           <div>
             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; gap: 8px;">
               <h3 style="font-size: 18px; margin: 0; line-height: 1.3;">${esc(c.title)}</h3>
-              <span class="badge badge-success">${esc(c.status)}</span>
+              <span class="badge ${c.status === 'ACTIVE' ? 'badge-success' : 'badge-neutral'}">${esc(c.status)}</span>
             </div>
             <p class="small text-muted" style="margin-bottom: 20px; line-height: 1.5;">${esc(c.description)}</p>
           </div>
@@ -163,10 +163,20 @@ export async function renderCampaigns(container) {
                 👥 ${c.donorCount || 0} ${c.donorCount === 1 ? 'supporter' : 'supporters'}
                 ${c.donorCount ? `· <button type="button" class="btn-top-donors" data-id="${c.campaignId}" aria-expanded="false" style="background:none; border:0; padding:0; color:var(--primary); font:inherit; cursor:pointer;">🏆 Top donors</button>` : ''}
               </span>
-              <button class="btn btn-sm btn-primary btn-donate" data-id="${c.campaignId}" data-title="${esc(c.title)}" data-desc="${esc(c.description)}">
-                Contribute Now
-              </button>
+              ${
+                c.status === 'ACTIVE'
+                  ? `<button class="btn btn-sm btn-primary btn-donate" data-id="${c.campaignId}" data-title="${esc(c.title)}" data-desc="${esc(c.description)}">Contribute Now</button>`
+                  : '<span class="small muted">Campaign closed</span>'
+              }
             </div>
+            ${
+              auth.isAdmin()
+                ? `<div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px;">
+                    <button type="button" class="btn btn-sm btn-ghost btn-edit-campaign" data-id="${c.campaignId}">Edit</button>
+                    ${c.status === 'ACTIVE' ? `<button type="button" class="btn btn-sm btn-ghost btn-close-campaign" data-id="${c.campaignId}">Close</button>` : ''}
+                  </div>`
+                : ''
+            }
             <div class="top-donors-list small" data-id="${c.campaignId}" hidden style="margin-top: 12px;"></div>
           </div>
         </div>
@@ -180,6 +190,23 @@ export async function renderCampaigns(container) {
       );
     });
 
+    grid.querySelectorAll('.btn-edit-campaign').forEach((btn) => {
+      btn.addEventListener('click', () => openCampaignForm(list.find((c) => c.campaignId === Number(btn.dataset.id))));
+    });
+
+    grid.querySelectorAll('.btn-close-campaign').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Close this campaign? It will stop accepting donations.')) return;
+        try {
+          await api.patch(`/campaigns/${btn.dataset.id}/close`, {});
+          toast('Campaign closed', 'success');
+          loadData();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    });
+
     grid.querySelectorAll('.btn-donate').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (!isAuth) {
@@ -190,6 +217,68 @@ export async function renderCampaigns(container) {
       });
     });
   }
+
+  // One form for both create (no campaign) and edit (existing campaign).
+  function openCampaignForm(campaign) {
+    const day = (d) => (d ? String(d).slice(0, 10) : '');
+    const holder = document.createElement('div');
+    holder.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="modal-card">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h3 style="margin: 0;">${campaign ? 'Edit Campaign' : 'Create Campaign'}</h3>
+            <button type="button" class="icon-btn btn-ghost cf-close" aria-label="Close">&times;</button>
+          </div>
+          <form class="cf-form" style="display: flex; flex-direction: column; gap: 12px;">
+            <div class="field" style="margin:0;"><label for="cf-title">Title</label>
+              <input type="text" id="cf-title" required minlength="3" maxlength="200" value="${esc(campaign?.title || '')}" /></div>
+            <div class="field" style="margin:0;"><label for="cf-desc">Description</label>
+              <textarea id="cf-desc" required minlength="10" rows="3">${esc(campaign?.description || '')}</textarea></div>
+            <div class="field" style="margin:0;"><label for="cf-goal">Goal amount (₹)</label>
+              <input type="number" id="cf-goal" required min="1" step="1" value="${campaign?.goalAmount || ''}" /></div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+              <div class="field" style="margin:0;"><label for="cf-start">Start date</label>
+                <input type="date" id="cf-start" required value="${day(campaign?.startDate)}" /></div>
+              <div class="field" style="margin:0;"><label for="cf-end">End date</label>
+                <input type="date" id="cf-end" required value="${day(campaign?.endDate)}" /></div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+              <button type="button" class="btn btn-ghost cf-close">Cancel</button>
+              <button type="submit" class="btn btn-primary">${campaign ? 'Save Changes' : 'Create Campaign'}</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+    container.appendChild(holder);
+    const close = () => holder.remove();
+    holder.querySelectorAll('.cf-close').forEach((b) => b.addEventListener('click', close));
+
+    holder.querySelector('.cf-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = {
+        title: holder.querySelector('#cf-title').value.trim(),
+        description: holder.querySelector('#cf-desc').value.trim(),
+        goalAmount: Number(holder.querySelector('#cf-goal').value),
+        startDate: holder.querySelector('#cf-start').value,
+        endDate: holder.querySelector('#cf-end').value,
+      };
+      if (body.endDate < body.startDate) {
+        toast('End date must be on or after the start date', 'error');
+        return;
+      }
+      try {
+        if (campaign) await api.patch(`/campaigns/${campaign.campaignId}`, body);
+        else await api.post('/campaigns', body);
+        toast(campaign ? 'Campaign updated' : 'Campaign created', 'success');
+        close();
+        loadData();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+  }
+
+  $('#create-campaign-btn')?.addEventListener('click', () => openCampaignForm());
 
   async function toggleTopDonors(btn, box) {
     const open = box.hidden;
