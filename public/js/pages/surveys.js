@@ -10,7 +10,7 @@ export async function renderSurveys(container) {
     <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: var(--space-6); gap: 16px; flex-wrap: wrap;">
       <div>
         <span class="caption" style="color: var(--primary);">Community Input</span>
-        <h1 style="font-size: 28px; margin-top: 4px; margin-bottom: 6px;">Surveys & Questionnaires</h1>
+        <h1 class="page-title">Surveys & Questionnaires</h1>
         <p class="text-muted" style="max-width: 680px; margin: 0;">
           Participate in university surveys, curriculum evaluations, and alumni mentorship programs.
         </p>

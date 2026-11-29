@@ -19,7 +19,7 @@ export async function renderAdmin(el) {
     <!-- Admin Header -->
     <div style="margin-bottom: var(--space-5);">
       <span class="caption" style="color: var(--primary);">System Administration</span>
-      <h1 style="font-size: 28px; margin-top: 4px; margin-bottom: 6px;">GradLink Administration Console</h1>
+      <h1 class="page-title">GradLink Administration Console</h1>
       <p class="text-muted" style="max-width: 680px; margin: 0;">
         Review pending alumni identity verifications, manage account statuses, oversee academic departments, and inspect security audit logs.
       </p>
@@ -68,7 +68,7 @@ async function overview(tab) {
       `<div class="stat-card"><div class="stat-header"><span class="stat-label">${label}</span></div><div class="stat-value">${value ?? 0}</div></div>`;
 
     tab.innerHTML = `
-      <div class="grid grid-3" style="margin-bottom: var(--space-5);">
+      <div class="grid grid-stats" style="margin-bottom: var(--space-4);">
         <div class="stat-card">
           <div class="stat-header">
             <span class="stat-label">Verified Alumni</span>
@@ -103,7 +103,7 @@ async function overview(tab) {
         </div>
       </div>
 
-      <div class="grid grid-3" style="margin-bottom: var(--space-5);">
+      <div class="grid grid-stats" style="margin-bottom: var(--space-4);">
         ${moduleStat('Accepted Connections', m.connections)}
         ${moduleStat('Open Jobs', m.openJobs)}
         ${moduleStat('Job Applications', m.jobApplications)}
@@ -416,7 +416,7 @@ async function auditTab(tab, filters = {}) {
             <tbody>
               ${!logs.length ? `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 32px;">No matching audit logs found.</td></tr>` : logs.map((l) => `
                 <tr>
-                  <td class="small muted">${formatDateTime(l.createdAt)}</td>
+                  <td class="small muted nowrap">${formatDateTime(l.createdAt)}</td>
                   <td><strong>${esc(l.actorEmail || `User #${l.actorId || '—'}`)}</strong></td>
                   <td><strong>${esc(l.action)}</strong>${l.errorCode ? `<div class="small muted">${esc(l.errorCode)}</div>` : ''}</td>
                   <td>${esc(l.entityName)}${l.entityId ? ` #${l.entityId}` : ''}</td>
@@ -482,7 +482,7 @@ async function storiesTab(tab) {
                       <strong>${esc(s.title)}</strong>
                       <div><span class="badge badge-info" style="font-size:10px;">${esc(s.category)}</span></div>
                     </td>
-                    <td class="small muted">${formatDateTime(s.createdAt)}</td>
+                    <td class="small muted nowrap">${formatDateTime(s.createdAt)}</td>
                     <td class="small text-muted" style="max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(s.body)}</td>
                     <td>
                       <div style="display:flex; gap:6px;">
@@ -694,7 +694,7 @@ async function feedbackTab(tab) {
                     <td><span class="badge badge-info">${esc(f.category)}</span></td>
                     <td class="small" style="max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(f.message)}</td>
                     <td>${badge(f.status)}</td>
-                    <td class="small muted">${formatDateTime(f.createdAt)}</td>
+                    <td class="small muted nowrap">${formatDateTime(f.createdAt)}</td>
                     <td>
                       <button class="btn btn-sm btn-secondary reply-feedback-btn" data-id="${f.feedbackId}">
                         Respond

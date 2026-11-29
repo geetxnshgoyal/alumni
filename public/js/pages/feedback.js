@@ -9,7 +9,7 @@ export async function renderFeedback(container) {
     <!-- Feedback Header -->
     <div style="margin-bottom: var(--space-6);">
       <span class="caption" style="color: var(--primary);">Support & Insights</span>
-      <h1 style="font-size: 28px; margin-top: 4px; margin-bottom: 6px;">Feedback & Inquiries</h1>
+      <h1 class="page-title">Feedback & Inquiries</h1>
       <p class="text-muted" style="max-width: 680px; margin: 0;">
         Share suggestions for the platform, curriculum, campus events, or connect directly with the alumni relations cell.
       </p>

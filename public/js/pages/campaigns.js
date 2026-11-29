@@ -10,7 +10,7 @@ export async function renderCampaigns(container) {
     <div style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px; margin-bottom: var(--space-6);">
       <div>
         <span class="caption" style="color: var(--secondary-coral);">Philanthropy & Endowments</span>
-        <h1 style="font-size: 28px; margin-top: 4px; margin-bottom: 6px;">Alumni Giving & Campaigns</h1>
+        <h1 class="page-title">Alumni Giving & Campaigns</h1>
         <p class="text-muted" style="max-width: 680px; margin: 0;">
           Directly fund campus innovation labs, student merit scholarships, and department infrastructure. Every contribution receives an official tax-deductible (Section 80G) receipt.
         </p>

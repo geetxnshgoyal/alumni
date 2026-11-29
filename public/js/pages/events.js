@@ -15,7 +15,7 @@ export async function renderEvents(container) {
     <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: var(--space-6); gap: 16px; flex-wrap: wrap;">
       <div>
         <span class="caption" style="color: var(--primary);">Campus & Global Gatherings</span>
-        <h1 style="font-size: 28px; margin-top: 4px; margin-bottom: 6px;">Events & Reunions</h1>
+        <h1 class="page-title">Events & Reunions</h1>
         <p class="text-muted" style="max-width: 680px; margin: 0;">
           Join flagship reunions, masterclasses, and virtual webinars hosted by alumni networks and department leadership.
         </p>

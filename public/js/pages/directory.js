@@ -17,7 +17,7 @@ export async function renderDirectory(container) {
     <!-- Directory Header -->
     <div style="margin-bottom: var(--space-5);">
       <span class="caption" style="color: var(--primary);">Global Network</span>
-      <h1 style="font-size: 28px; margin-top: 4px; margin-bottom: 6px;">Searchable Alumni Directory</h1>
+      <h1 class="page-title">Searchable Alumni Directory</h1>
       <p class="text-muted" style="max-width: 680px; margin: 0;">
         Connect with verified graduates working across software, infrastructure, automotive, finance, and academia worldwide.
       </p>
