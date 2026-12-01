@@ -236,14 +236,48 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
       expect(adminRes.status).toBe(403);
     });
 
-    it('GET /api/auth/oauth/google provides Google OAuth URL with state parameter', async () => {
-      const res = await api()
-        .get('/api/auth/oauth/google?format=json&state=custom_csrf_state');
+    // Starts Google sign-in and returns the state the server put in the URL and the cookie it set.
+    async function startGoogleSignIn() {
+      const res = await api().get('/api/auth/oauth/google?format=json');
+      const urlState = new URL(res.body.data.url).searchParams.get('state');
+      const cookie = (res.headers['set-cookie'] || []).find((c) => c.startsWith('oauthState='));
+      return { res, urlState, cookie: cookie && cookie.split(';')[0] };
+    }
+
+    it('GET /api/auth/oauth/google provides a Google URL whose state matches an HttpOnly cookie', async () => {
+      const { res, urlState, cookie } = await startGoogleSignIn();
 
       expect(res.status).toBe(200);
       expect(res.body.data.url).toContain('https://accounts.google.com/o/oauth2/v2/auth');
-      expect(res.body.data.url).toContain('state=custom_csrf_state');
       expect(res.body.data.url).toContain('openid');
+      expect(urlState).toMatch(/^[0-9a-f]{32}$/);
+      expect(cookie).toBe(`oauthState=${urlState}`);
+      expect(res.headers['set-cookie'].join(';')).toContain('HttpOnly');
+    });
+
+    it('callback rejects a missing or mismatched OAuth state (CSRF) with 400', async () => {
+      const { cookie } = await startGoogleSignIn();
+      const code = 'test_code_email=csrf.victim@gmail.com&sub=g_csrf';
+
+      const noCookie = await api().get(`/api/auth/oauth/google/callback?code=${encodeURIComponent(code)}&state=abc`);
+      expect(noCookie.status).toBe(400);
+
+      const wrongState = await api()
+        .get(`/api/auth/oauth/google/callback?code=${encodeURIComponent(code)}&state=${'0'.repeat(32)}`)
+        .set('Cookie', cookie);
+      expect(wrongState.status).toBe(400);
+    });
+
+    it('callback continues when the state matches the cookie', async () => {
+      const { urlState, cookie } = await startGoogleSignIn();
+      const code = 'test_code_email=new.google.alum@gmail.com&name=New%20Alum&sub=g_state_ok';
+
+      const res = await api()
+        .get(`/api/auth/oauth/google/callback?code=${encodeURIComponent(code)}&state=${urlState}`)
+        .set('Cookie', cookie);
+
+      expect(res.status).toBe(302); // new user: sent on to the registration form
+      expect(res.headers.location).toContain('mode=register');
     });
 
     it('rejects simulated Google tokens in production (no login as any email)', async () => {
