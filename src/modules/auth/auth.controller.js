@@ -1,3 +1,5 @@
+const crypto = require('crypto');
+const env = require('../../config/env');
 const { withTransaction } = require('../../db/pool');
 const ApiError = require('../../utils/ApiError');
 const users = require('../users/users.model');
@@ -315,10 +317,24 @@ async function googleAuth(req, res) {
   });
 }
 
+// CSRF protection for the OAuth redirect: the state we send to Google must come back unchanged,
+// in the same browser. It lives in a short-lived HttpOnly cookie between the two requests.
+const OAUTH_STATE_COOKIE = 'oauthState';
+const oauthStateCookieOptions = () => ({
+  httpOnly: true,
+  secure: env.NODE_ENV === 'production',
+  sameSite: 'lax', // Google's redirect back is a top-level navigation, so Lax still sends it
+  path: '/api/auth/oauth/google',
+  maxAge: 10 * 60 * 1000,
+});
+
 // GET /api/auth/oauth/google (URL Generator)
 function googleRedirect(req, res) {
+  const state = crypto.randomBytes(16).toString('hex');
+  res.cookie(OAUTH_STATE_COOKIE, state, oauthStateCookieOptions());
+
   const url = oauthService.getGoogleAuthUrl({
-    state: req.query.state,
+    state,
     redirectUri: req.query.redirectUri,
   });
   if (req.query.format === 'json') {
@@ -329,7 +345,19 @@ function googleRedirect(req, res) {
 
 // GET /api/auth/oauth/google/callback
 async function googleCallback(req, res) {
-  const { code } = req.query;
+  const { code, state } = req.query;
+  const expectedState = req.cookies?.[OAUTH_STATE_COOKIE];
+  res.clearCookie(OAUTH_STATE_COOKIE, { ...oauthStateCookieOptions(), maxAge: undefined }); // one use only
+
+  const stateOk =
+    typeof state === 'string' &&
+    typeof expectedState === 'string' &&
+    state.length === expectedState.length &&
+    crypto.timingSafeEqual(Buffer.from(state), Buffer.from(expectedState));
+  if (!stateOk) {
+    throw ApiError.badRequest('Invalid or missing OAuth state. Please start Google sign-in again.');
+  }
+
   if (!code) {
     throw ApiError.badRequest('Authorization code missing from Google redirect callback');
   }
