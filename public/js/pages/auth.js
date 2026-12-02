@@ -18,7 +18,7 @@ export async function renderAuth(container) {
 
   function render() {
     container.innerHTML = `
-      <div style="max-width: 480px; margin: var(--space-6) auto;">
+      <div style="width: 100%; max-width: 480px; margin: var(--space-6) auto;">
         <div class="card" style="box-shadow: var(--shadow-md); padding: var(--space-6);">
           <!-- GradLink Auth Header -->
           <div style="text-align: center; margin-bottom: var(--space-5);">

@@ -4,6 +4,7 @@ const { paginationMeta } = require('../../utils/pagination');
 const users = require('../users/users.model');
 const notifications = require('../notifications/notifications.model');
 const audit = require('../audit/audit.model');
+const adminAccess = require('./adminAccess.model');
 
 // GET /api/admin/stats
 async function stats(req, res) {
@@ -82,4 +83,71 @@ async function listUsers(req, res) {
   res.json({ data: rows, pagination: paginationMeta(params, total) });
 }
 
-module.exports = { stats, verifyAlumni, setAccountStatus, auditLogs, listUsers };
+// GET /api/admin/admins — current admins and emails invited to become admin
+async function listAdminAccess(req, res) {
+  res.json({ data: { admins: await adminAccess.listAdmins(), invites: await adminAccess.listInvites() } });
+}
+
+// POST /api/admin/admins { email }
+// Existing account -> promoted to ADMIN now. Unknown email -> invite; the account becomes ADMIN on sign-up.
+async function grantAdmin(req, res) {
+  const { email } = req.valid.body;
+  const user = await users.findByEmail(email);
+
+  if (user) {
+    if (user.role === 'ADMIN') throw ApiError.conflict(`${email} is already an admin`);
+    const updated = await adminAccess.setRole(user.user_id, 'ADMIN');
+    await notifications.notify(user.user_id, {
+      type: 'ROLE_CHANGED',
+      title: 'You have been granted admin access',
+      body: `Granted by ${req.user.fullName}. Sign out and back in to see the Admin console.`,
+      linkUrl: '#/admin',
+    });
+    await audit.log({ actorId: req.user.id, action: 'ADMIN_GRANTED', entityName: 'users', entityId: user.user_id, ip: req.ip });
+    return res.json({ data: { status: 'PROMOTED', user: updated } });
+  }
+
+  if (!(await adminAccess.createInvite(email, req.user.id))) {
+    throw ApiError.conflict(`${email} has already been invited as an admin`);
+  }
+  await audit.log({ actorId: req.user.id, action: 'ADMIN_INVITED', entityName: 'admin_invite', ip: req.ip });
+  res.status(201).json({ data: { status: 'INVITED', email } });
+}
+
+// DELETE /api/admin/admins/:id — remove admin access; the user goes back to their alumni/student role
+async function revokeAdmin(req, res) {
+  const { id } = req.valid.params;
+  if (id === req.user.id) throw ApiError.badRequest('You cannot remove your own admin access');
+
+  const user = await users.findById(id);
+  if (!user || user.role !== 'ADMIN') throw ApiError.notFound('Admin not found');
+
+  const role = await adminAccess.fallbackRole(id);
+  if (!role) {
+    throw ApiError.badRequest('This admin has no alumni or student profile to fall back to. Suspend the account instead.');
+  }
+
+  const updated = await adminAccess.setRole(id, role);
+  await audit.log({ actorId: req.user.id, action: 'ADMIN_REVOKED', entityName: 'users', entityId: id, ip: req.ip });
+  res.json({ data: updated });
+}
+
+// DELETE /api/admin/admin-invites { email }
+async function cancelAdminInvite(req, res) {
+  const { email } = req.valid.body;
+  if (!(await adminAccess.deleteInvite(email))) throw ApiError.notFound('Invite not found');
+  await audit.log({ actorId: req.user.id, action: 'ADMIN_INVITE_CANCELLED', entityName: 'admin_invite', ip: req.ip });
+  res.status(204).end();
+}
+
+module.exports = {
+  stats,
+  verifyAlumni,
+  setAccountStatus,
+  auditLogs,
+  listUsers,
+  listAdminAccess,
+  grantAdmin,
+  revokeAdmin,
+  cancelAdminInvite,
+};
