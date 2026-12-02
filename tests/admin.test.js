@@ -169,4 +169,63 @@ describe('Admin API', () => {
       expect(resSelf.body.data.isRead).toBe(true);
     });
   });
+
+  describe('admin access management', () => {
+    test('alumni cannot grant admin access (403)', async () => {
+      const res = await api().post('/api/admin/admins').set(auth(alumni.token)).send({ email: student.email });
+      expect(res.status).toBe(403);
+    });
+
+    test('granting an existing account promotes it immediately, and a second grant is a conflict', async () => {
+      const res = await api().post('/api/admin/admins').set(auth(admin.token)).send({ email: student.email.toUpperCase() });
+      expect(res.status).toBe(200);
+      expect(res.body.data.status).toBe('PROMOTED');
+      // The student's existing token now has admin rights, since the role is re-read from the DB.
+      const stats = await api().get('/api/admin/stats').set(auth(student.token));
+      expect(stats.status).toBe(200);
+
+      const again = await api().post('/api/admin/admins').set(auth(admin.token)).send({ email: student.email });
+      expect(again.status).toBe(409);
+    });
+
+    test('an unknown email is invited and becomes admin on sign-up', async () => {
+      const email = 'new.admin@example.com';
+      const res = await api().post('/api/admin/admins').set(auth(admin.token)).send({ email });
+      expect(res.status).toBe(201);
+      expect(res.body.data.status).toBe('INVITED');
+
+      const list = await api().get('/api/admin/admins').set(auth(admin.token));
+      expect(list.body.data.invites.map((i) => i.email)).toContain(email);
+
+      const reg = await api().post('/api/auth/register').send({
+        role: 'STUDENT', email, password: 'Secret123', fullName: 'New Admin', deptId,
+        enrollmentNo: 'INV001', currentSemester: 3, expectedGradYear: new Date().getFullYear() + 2,
+      });
+      expect(reg.status).toBe(201);
+      const { rows } = await pool.query('SELECT role FROM users WHERE email = $1', [email]);
+      expect(rows[0].role).toBe('ADMIN');
+
+      const after = await api().get('/api/admin/admins').set(auth(admin.token));
+      expect(after.body.data.invites).toHaveLength(0);
+      expect(after.body.data.admins.map((a) => a.email)).toContain(email);
+    });
+
+    test('an invite can be cancelled', async () => {
+      await api().post('/api/admin/admins').set(auth(admin.token)).send({ email: 'x@example.com' });
+      const res = await api().delete('/api/admin/admin-invites').set(auth(admin.token)).send({ email: 'x@example.com' });
+      expect(res.status).toBe(204);
+      const again = await api().delete('/api/admin/admin-invites').set(auth(admin.token)).send({ email: 'x@example.com' });
+      expect(again.status).toBe(404);
+    });
+
+    test('removing admin access returns the user to their profile role; self-removal is blocked', async () => {
+      await api().post('/api/admin/admins').set(auth(admin.token)).send({ email: alumni.email });
+      const res = await api().delete(`/api/admin/admins/${alumni.id}`).set(auth(admin.token));
+      expect(res.status).toBe(200);
+      expect(res.body.data.role).toBe('ALUMNI');
+
+      const self = await api().delete(`/api/admin/admins/${admin.id}`).set(auth(admin.token));
+      expect(self.status).toBe(400);
+    });
+  });
 });

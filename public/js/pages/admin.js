@@ -1,4 +1,4 @@
-import { api } from '../api.js';
+import { api, auth } from '../api.js';
 import { $, avatar, badge, esc, formatDateTime, loading, toast } from '../ui.js';
 
 const TABS = [
@@ -8,6 +8,7 @@ const TABS = [
   ['surveys', 'Surveys & Analytics'],
   ['feedback', 'Feedback Inbox'],
   ['users', 'User Directory'],
+  ['admins', 'Admin Access'],
   ['departments', 'Departments'],
   ['audit', 'Security Audit Trail'],
 ];
@@ -46,6 +47,7 @@ export async function renderAdmin(el) {
   const handlers = {
     overview,
     users: usersTab,
+    admins: adminsTab,
     verification,
     departments: departmentsTab,
     audit: auditTab,
@@ -283,6 +285,122 @@ async function verification(tab) {
     });
   } catch (err) {
     tab.innerHTML = `<div class="card" style="color:var(--danger); padding:var(--space-5);">Failed to load queue: ${esc(err.message)}</div>`;
+  }
+}
+
+async function adminsTab(tab) {
+  try {
+    const { admins = [], invites = [] } = await api.get('/admin/admins');
+    const me = auth.getUser?.() || {};
+    const myId = me.userId ?? me.id;
+
+    tab.innerHTML = `
+      <div class="grid grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h3>Grant Admin Access</h3>
+          </div>
+          <p class="small text-muted" style="margin-top:0;">
+            If the email already has an account, it becomes an admin right away. Otherwise it is saved as an invite,
+            and the account becomes an admin when it signs up with that email (password or Google).
+          </p>
+          <form id="add-admin-form" style="display: flex; flex-direction: column;">
+            <div class="field">
+              <label class="label">Email Address</label>
+              <input type="email" name="email" class="input" placeholder="e.g. name@gec.edu" required />
+            </div>
+            <button type="submit" class="btn btn-primary" style="margin-top: var(--space-2); align-self: flex-start;">
+              Add Admin
+            </button>
+          </form>
+
+          <div class="card-header" style="margin-top: var(--space-5);">
+            <h3>Pending Invites</h3>
+            <span class="small muted">${invites.length}</span>
+          </div>
+          ${
+            invites.length
+              ? `<div class="table-wrap"><table>
+                  <thead><tr><th>Email</th><th>Invited By</th><th>Invited</th><th></th></tr></thead>
+                  <tbody>
+                    ${invites.map((i) => `
+                      <tr>
+                        <td><strong>${esc(i.email)}</strong></td>
+                        <td>${esc(i.invitedBy || '—')}</td>
+                        <td class="small">${formatDateTime(i.createdAt)}</td>
+                        <td><button class="btn btn-sm btn-outline-danger cancel-invite-btn" data-email="${esc(i.email)}">Cancel</button></td>
+                      </tr>`).join('')}
+                  </tbody>
+                </table></div>`
+              : '<p class="small text-muted">No pending invites.</p>'
+          }
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Current Admins</h3>
+            <span class="small muted">${admins.length} Total</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Email</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                ${admins.map((a) => `
+                  <tr>
+                    <td><strong>${esc(a.fullName)}</strong>${a.userId === myId ? ' <span class="small muted">(you)</span>' : ''}</td>
+                    <td>${esc(a.email)}</td>
+                    <td>${badge(a.accountStatus)}</td>
+                    <td>${
+                      a.userId === myId
+                        ? ''
+                        : `<button class="btn btn-sm btn-outline-danger revoke-admin-btn" data-id="${a.userId}" data-name="${esc(a.fullName)}">Remove</button>`
+                    }</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+
+    tab.querySelector('#add-admin-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = new FormData(e.target).get('email').trim();
+      try {
+        const res = await api.post('/admin/admins', { email });
+        toast(res.status === 'PROMOTED' ? `${email} is now an admin` : `Invite saved: ${email} becomes admin on sign-up`, 'success');
+        adminsTab(tab);
+      } catch (err) {
+        toast(err.message || 'Could not add admin', 'error');
+      }
+    });
+
+    tab.querySelectorAll('.cancel-invite-btn').forEach((b) =>
+      b.addEventListener('click', async () => {
+        try {
+          await api.delete('/admin/admin-invites', { email: b.dataset.email });
+          toast('Invite cancelled', 'success');
+          adminsTab(tab);
+        } catch (err) {
+          toast(err.message || 'Could not cancel invite', 'error');
+        }
+      })
+    );
+
+    tab.querySelectorAll('.revoke-admin-btn').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm(`Remove admin access for ${b.dataset.name}?`)) return;
+        try {
+          await api.delete(`/admin/admins/${b.dataset.id}`);
+          toast('Admin access removed', 'success');
+          adminsTab(tab);
+        } catch (err) {
+          toast(err.message || 'Could not remove admin', 'error');
+        }
+      })
+    );
+  } catch (err) {
+    tab.innerHTML = `<div class="card" style="color:var(--danger); padding:var(--space-5);">Failed to load admins: ${esc(err.message)}</div>`;
   }
 }
 

@@ -1,4 +1,4 @@
-const { z, optionalText, idParam, pagination } = require('../../utils/validators');
+const { z, optionalText, idParam, pagination, email } = require('../../utils/validators');
 
 const verification = z.object({
   status: z.enum(['VERIFIED', 'REJECTED']),
@@ -26,4 +26,6 @@ const usersQuery = z.object({
   ...pagination,
 });
 
-module.exports = { verification, accountStatus, auditQuery, usersQuery, idParam };
+const adminEmail = z.object({ email });
+
+module.exports = { verification, accountStatus, auditQuery, usersQuery, idParam, adminEmail };

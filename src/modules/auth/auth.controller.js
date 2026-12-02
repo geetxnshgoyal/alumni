@@ -17,6 +17,7 @@ const {
 } = require('./auth.service');
 const tokenModel = require('./token.model');
 const oauthService = require('./oauth.service');
+const adminAccess = require('../admin/adminAccess.model');
 
 // POST /api/auth/register
 async function register(req, res) {
@@ -38,6 +39,7 @@ async function register(req, res) {
     else await users.createStudentProfile(client, newId, body);
     if (body.skills) await users.setTags(client, 'skills', newId, body.skills);
     if (body.interests) await users.setTags(client, 'interests', newId, body.interests);
+    await adminAccess.claimInvite(client, newId, body.email);
     if (body.role === 'ALUMNI') {
       await notifications.notifyRole(
         'ADMIN',
@@ -292,6 +294,8 @@ async function googleAuth(req, res) {
         expectedGradYear: req.valid.body.expectedGradYear || new Date().getFullYear() + 4,
       });
     }
+
+    await adminAccess.claimInvite(client, newId, identity.email);
 
     return newId;
   });
