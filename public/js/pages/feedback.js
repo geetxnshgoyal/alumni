@@ -117,6 +117,11 @@ export async function renderFeedback(container) {
   const form = container.querySelector('#feedback-form');
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!isAuth) {
+      toast('Please sign in to submit feedback', 'error');
+      window.location.hash = '#/auth';
+      return;
+    }
     const fd = new FormData(form);
     const payload = {
       category: fd.get('category'),
@@ -133,5 +138,15 @@ export async function renderFeedback(container) {
     }
   });
 
-  loadHistory();
+  // Guests have no history to load; calling /feedback/my would 401 and bounce them to the sign-in page.
+  if (isAuth) {
+    loadHistory();
+  } else {
+    container.querySelector('#feedback-history-list').innerHTML = `
+      <div style="text-align: center; padding: 32px var(--space-3); color: var(--text-muted);">
+        <p class="small" style="margin: 0 0 12px;">Sign in to submit feedback and track replies.</p>
+        <a href="#/auth" class="btn btn-primary btn-sm">Sign In</a>
+      </div>
+    `;
+  }
 }

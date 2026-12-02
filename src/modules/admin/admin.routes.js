@@ -13,6 +13,10 @@ router.get('/stats', controller.stats);
 router.get('/users', validate({ query: schemas.usersQuery }), controller.listUsers);
 router.patch('/alumni/:id/verification', validate({ params: schemas.idParam, body: schemas.verification }), controller.verifyAlumni);
 router.patch('/users/:id/status', validate({ params: schemas.idParam, body: schemas.accountStatus }), controller.setAccountStatus);
+router.get('/admins', controller.listAdminAccess);
+router.post('/admins', validate({ body: schemas.adminEmail }), controller.grantAdmin);
+router.delete('/admins/:id', validate({ params: schemas.idParam }), controller.revokeAdmin);
+router.delete('/admin-invites', validate({ body: schemas.adminEmail }), controller.cancelAdminInvite);
 router.get('/audit-logs', validate({ query: schemas.auditQuery }), controller.auditLogs);
 
 module.exports = router;
