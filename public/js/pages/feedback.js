@@ -118,8 +118,7 @@ export async function renderFeedback(container) {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!isAuth) {
-      toast('Please sign in to submit feedback', 'error');
-      window.location.hash = '#/auth';
+      auth.requireLogin('Please sign in to submit feedback.');
       return;
     }
     const fd = new FormData(form);

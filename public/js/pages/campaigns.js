@@ -210,7 +210,7 @@ export async function renderCampaigns(container) {
     grid.querySelectorAll('.btn-donate').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (!isAuth) {
-          window.location.hash = '#/auth';
+          auth.requireLogin('Please sign in to contribute to a campaign.');
           return;
         }
         openDonationModal(btn.dataset.id, btn.dataset.title, btn.dataset.desc);

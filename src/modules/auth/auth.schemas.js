@@ -63,6 +63,8 @@ const googleAuth = z
   .object({
     idToken: z.string().optional(),
     code: z.string().optional(),
+    // Issued by the Google redirect callback to a new user, so they can finish sign-up without a second Google round trip.
+    signupToken: z.string().max(2000).optional(),
     role: z.enum(['ALUMNI', 'STUDENT']).optional().default('ALUMNI'),
     deptId: z.coerce.number().int().positive().optional(),
     enrollmentNo: z.string().max(30).optional(),
@@ -71,8 +73,8 @@ const googleAuth = z
     currentSemester: z.coerce.number().int().optional(),
     expectedGradYear: z.coerce.number().int().optional(),
   })
-  .refine((data) => !!(data.idToken || data.code), {
-    message: 'Either idToken or authorization code is required',
+  .refine((data) => !!(data.idToken || data.code || data.signupToken), {
+    message: 'Either idToken, authorization code or signupToken is required',
     path: ['idToken'],
   });
 

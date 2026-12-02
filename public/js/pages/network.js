@@ -4,7 +4,7 @@ import { $, esc, avatar, badge, formatDate, formatDateTime, toast, loading } fro
 export async function renderNetwork(container) {
   const user = auth.getUser();
   if (!auth.isAuthenticated() || !user) {
-    window.location.hash = '#/auth';
+    auth.requireLogin('Please sign in to use the Networking Hub.');
     return;
   }
 

@@ -241,7 +241,7 @@ export async function renderEvents(container) {
 
   async function handleRegister(eventId, isWaitlist) {
     if (!auth.isAuthenticated()) {
-      window.location.hash = '#/auth';
+      auth.requireLogin('Please sign in to register for events.');
       return;
     }
 

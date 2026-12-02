@@ -277,7 +277,7 @@ async function router() {
 
   // Protect private routes
   if (!auth.isAuthenticated() && !['#/', '#/auth', '#/directory', '#/campaigns', '#/jobs', '#/events', '#/stories', '#/surveys', '#/feedback'].includes(path)) {
-    window.location.hash = '#/auth';
+    auth.requireLogin('Please sign in to view that page.');
     return;
   }
 
