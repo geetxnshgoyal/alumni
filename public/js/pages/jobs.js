@@ -364,7 +364,7 @@ export async function renderJobs(container) {
 
   function openApplyModal(jobId, jobTitle) {
     if (!auth.isAuthenticated()) {
-      window.location.hash = '#/auth';
+      auth.requireLogin('Please sign in to apply for jobs.');
       return;
     }
 

@@ -255,17 +255,57 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
       expect(res.headers['set-cookie'].join(';')).toContain('HttpOnly');
     });
 
-    it('callback rejects a missing or mismatched OAuth state (CSRF) with 400', async () => {
+    it('callback rejects a missing or mismatched OAuth state (CSRF) and sends the browser back to login with an error', async () => {
       const { cookie } = await startGoogleSignIn();
       const code = 'test_code_email=csrf.victim@gmail.com&sub=g_csrf';
 
       const noCookie = await api().get(`/api/auth/oauth/google/callback?code=${encodeURIComponent(code)}&state=abc`);
-      expect(noCookie.status).toBe(400);
+      expect(noCookie.status).toBe(302);
+      expect(noCookie.headers.location).toContain('#/auth?oauthError=');
+      expect((noCookie.headers['set-cookie'] || []).join(';')).not.toContain('refreshToken=');
 
       const wrongState = await api()
         .get(`/api/auth/oauth/google/callback?code=${encodeURIComponent(code)}&state=${'0'.repeat(32)}`)
         .set('Cookie', cookie);
-      expect(wrongState.status).toBe(400);
+      expect(wrongState.status).toBe(302);
+      expect(wrongState.headers.location).toContain('#/auth?oauthError=');
+    });
+
+    it('callback signs in an existing user with only a refresh cookie (no token in the URL)', async () => {
+      const { urlState, cookie } = await startGoogleSignIn();
+      const existing = await createUser({ deptId: await createDepartment('EE', 'Electrical') });
+      const code = `test_code_email=${existing.email}&sub=g_existing`;
+
+      const res = await api()
+        .get(`/api/auth/oauth/google/callback?code=${encodeURIComponent(code)}&state=${urlState}`)
+        .set('Cookie', cookie);
+
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe('/#/auth?oauth=success');
+      expect(res.headers.location).not.toContain('token');
+      expect(res.headers['set-cookie'].join(';')).toContain('refreshToken=');
+    });
+
+    it('a new Google user finishes sign-up with the signup token from the callback', async () => {
+      const deptId = await createDepartment('ME', 'Mechanical');
+      const { urlState, cookie } = await startGoogleSignIn();
+      const code = 'test_code_email=fresh.google@gmail.com&name=Fresh%20Grad&sub=g_fresh';
+
+      const cb = await api()
+        .get(`/api/auth/oauth/google/callback?code=${encodeURIComponent(code)}&state=${urlState}`)
+        .set('Cookie', cookie);
+      const signupToken = new URLSearchParams(cb.headers.location.split('?')[1]).get('googleSignup');
+      expect(signupToken).toBeTruthy();
+
+      const res = await api().post('/api/auth/oauth/google').send({
+        signupToken, role: 'STUDENT', deptId, enrollmentNo: 'G2024ME1', currentSemester: 2, expectedGradYear: new Date().getFullYear() + 3,
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.data.user.email).toBe('fresh.google@gmail.com');
+      expect(res.body.data.user.role).toBe('STUDENT');
+
+      const bad = await api().post('/api/auth/oauth/google').send({ signupToken: 'not-a-token', deptId });
+      expect(bad.status).toBe(400);
     });
 
     it('callback continues when the state matches the cookie', async () => {

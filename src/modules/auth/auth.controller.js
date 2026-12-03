@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const env = require('../../config/env');
 const { withTransaction } = require('../../db/pool');
 const ApiError = require('../../utils/ApiError');
@@ -200,10 +201,12 @@ async function logout(req, res) {
 // POST /api/auth/oauth/google (Lecture 16 Slide 17-21)
 // Direct OAuth 2.0 / OIDC identity verification and sign-in
 async function googleAuth(req, res) {
-  const { idToken, code, role = 'ALUMNI', deptId } = req.valid.body;
+  const { idToken, code, signupToken, role = 'ALUMNI', deptId } = req.valid.body;
 
-  // 1. Google proves identity (OIDC)
-  const identity = await oauthService.verifyGoogleIdentity({ idToken, code });
+  // 1. Google proves identity (OIDC), or a sign-up token we issued after Google already did
+  const identity = signupToken
+    ? verifyGoogleSignupToken(signupToken)
+    : await oauthService.verifyGoogleIdentity({ idToken, code });
   // Accounts are matched by email below, so an unverified Google email could take over someone's account.
   if (!identity.emailVerified) {
     throw ApiError.unauthorized('Your Google account email is not verified');
@@ -254,6 +257,9 @@ async function googleAuth(req, res) {
   // 3. New User via Google OAuth
   // Lecture 16 Slide 21: "Google proves identity; your app decides access and assigns roles."
   const assignedRole = role === 'ADMIN' ? 'ALUMNI' : role; // Non-admin self-registration restriction
+  if (deptId && !(await departments.findById(deptId))) {
+    throw ApiError.badRequest('Validation failed', [{ location: 'body', field: 'deptId', message: 'Department does not exist' }]);
+  }
   const selectedDeptId = deptId || 1; // Fallback to first department
 
   const userId = await withTransaction(async (client) => {
@@ -332,15 +338,67 @@ const oauthStateCookieOptions = () => ({
   maxAge: 10 * 60 * 1000,
 });
 
+// Google sign-in only works once real OAuth client credentials are set (see .env.example).
+function isGoogleConfigured() {
+  if (env.NODE_ENV === 'test') return true;
+  return Boolean(
+    env.GOOGLE_CLIENT_ID &&
+      env.GOOGLE_CLIENT_ID !== 'test_google_client_id' &&
+      env.GOOGLE_CLIENT_SECRET &&
+      env.GOOGLE_CLIENT_SECRET !== 'test_google_client_secret'
+  );
+}
+
+// Short-lived proof that Google verified this identity, handed to a new user so they can
+// pick their role/department and finish sign-up on the registration form.
+const GOOGLE_SIGNUP_PURPOSE = 'google-signup';
+
+function signGoogleSignupToken(identity) {
+  return jwt.sign(
+    {
+      purpose: GOOGLE_SIGNUP_PURPOSE,
+      googleId: identity.googleId,
+      email: identity.email,
+      fullName: identity.fullName,
+      avatarUrl: identity.avatarUrl || null,
+    },
+    env.JWT_SECRET,
+    { expiresIn: '15m' }
+  );
+}
+
+function verifyGoogleSignupToken(token) {
+  try {
+    const payload = jwt.verify(token, env.JWT_SECRET);
+    if (payload.purpose !== GOOGLE_SIGNUP_PURPOSE) throw new Error('wrong purpose');
+    return {
+      googleId: payload.googleId,
+      email: payload.email,
+      fullName: payload.fullName,
+      avatarUrl: payload.avatarUrl,
+      emailVerified: true,
+      provider: 'GOOGLE',
+    };
+  } catch {
+    throw ApiError.badRequest('Your Google sign-up session expired. Please continue with Google again.');
+  }
+}
+
+// The callback is a browser navigation, so problems go back to the login page as a readable message.
+const oauthErrorRedirect = (res, message) =>
+  res.redirect(`/#/auth?oauthError=${encodeURIComponent(message)}`);
+
 // GET /api/auth/oauth/google (URL Generator)
 function googleRedirect(req, res) {
+  if (!isGoogleConfigured()) {
+    if (req.query.format === 'json') throw ApiError.badRequest('Google sign-in is not set up on this server yet');
+    return oauthErrorRedirect(res, 'Google sign-in is not set up on this server yet. Please use email and password.');
+  }
+
   const state = crypto.randomBytes(16).toString('hex');
   res.cookie(OAUTH_STATE_COOKIE, state, oauthStateCookieOptions());
 
-  const url = oauthService.getGoogleAuthUrl({
-    state,
-    redirectUri: req.query.redirectUri,
-  });
+  const url = oauthService.getGoogleAuthUrl({ state });
   if (req.query.format === 'json') {
     return res.json({ data: { url } });
   }
@@ -349,9 +407,13 @@ function googleRedirect(req, res) {
 
 // GET /api/auth/oauth/google/callback
 async function googleCallback(req, res) {
-  const { code, state } = req.query;
+  const { code, state, error } = req.query;
   const expectedState = req.cookies?.[OAUTH_STATE_COOKIE];
   res.clearCookie(OAUTH_STATE_COOKIE, { ...oauthStateCookieOptions(), maxAge: undefined }); // one use only
+
+  if (error) {
+    return oauthErrorRedirect(res, error === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google sign-in failed. Please try again.');
+  }
 
   const stateOk =
     typeof state === 'string' &&
@@ -359,24 +421,52 @@ async function googleCallback(req, res) {
     state.length === expectedState.length &&
     crypto.timingSafeEqual(Buffer.from(state), Buffer.from(expectedState));
   if (!stateOk) {
-    throw ApiError.badRequest('Invalid or missing OAuth state. Please start Google sign-in again.');
+    return oauthErrorRedirect(res, 'Your Google sign-in link expired or was invalid. Please try again.');
   }
-
   if (!code) {
-    throw ApiError.badRequest('Authorization code missing from Google redirect callback');
+    return oauthErrorRedirect(res, 'Google did not return an authorization code. Please try again.');
   }
 
-  const identity = await oauthService.verifyGoogleIdentity({ code });
-  let user = (await users.findByGoogleId(identity.googleId)) || (await users.findByEmail(identity.email));
+  let identity;
+  try {
+    identity = await oauthService.verifyGoogleIdentity({ code });
+  } catch {
+    return oauthErrorRedirect(res, 'Google could not confirm your identity. Please try again.');
+  }
+  if (!identity.emailVerified) {
+    return oauthErrorRedirect(res, 'Your Google account email is not verified.');
+  }
+
+  const user = (await users.findByGoogleId(identity.googleId)) || (await users.findByEmail(identity.email));
 
   if (!user) {
-    // Redirect to frontend registration flow with pre-filled Google info
-    const redirectUrl = `/#/auth?mode=register&email=${encodeURIComponent(identity.email)}&name=${encodeURIComponent(identity.fullName)}&googleId=${encodeURIComponent(identity.googleId)}`;
-    return res.redirect(redirectUrl);
+    // New user: finish sign-up on the registration form (role, department, enrollment number).
+    return res.redirect(`/#/auth?mode=register&googleSignup=${encodeURIComponent(signGoogleSignupToken(identity))}`);
   }
 
-  const tokenBundle = await issueAuthTokens(user, { res });
-  res.redirect(`/#/?token=${encodeURIComponent(tokenBundle.token)}`);
+  if (user.account_status !== 'ACTIVE') {
+    await audit.log({
+      actorId: user.user_id,
+      action: 'LOGIN_GOOGLE',
+      entityName: 'users',
+      entityId: user.user_id,
+      outcome: 'FAILURE',
+      errorCode: `ACCOUNT_${user.account_status}`,
+      ip: req.ip,
+    });
+    return oauthErrorRedirect(res, `Your account is ${user.account_status.toLowerCase()}. Contact an administrator.`);
+  }
+
+  if (!user.google_id) {
+    await users.linkGoogleId(user.user_id, identity.googleId, identity.avatarUrl);
+  }
+  await users.recordLoginSuccess(user.user_id);
+  await audit.log({ actorId: user.user_id, action: 'LOGIN_GOOGLE', entityName: 'users', entityId: user.user_id, ip: req.ip });
+
+  // Only the HttpOnly refresh cookie is set here; the page exchanges it for an access token,
+  // so no token ever appears in the URL or browser history.
+  await issueAuthTokens(user, { res });
+  res.redirect('/#/auth?oauth=success');
 }
 
 // PATCH /api/auth/password

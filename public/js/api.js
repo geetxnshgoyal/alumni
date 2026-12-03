@@ -15,7 +15,29 @@ function addRefreshSubscriber(callback) {
   refreshSubscribers.push(callback);
 }
 
+const RETURN_TO_KEY = 'gradlink_return_to';
+const LOGIN_REASON_KEY = 'gradlink_login_reason';
+
 export const auth = {
+  // Send the visitor to the login page and bring them back to where they were afterwards.
+  requireLogin(reason) {
+    const here = window.location.hash || '#/';
+    if (!here.startsWith('#/auth')) sessionStorage.setItem(RETURN_TO_KEY, here);
+    if (reason) sessionStorage.setItem(LOGIN_REASON_KEY, reason);
+    window.location.hash = '#/auth';
+  },
+  // Where to go after a successful sign-in (defaults to home).
+  takeReturnTo() {
+    const to = sessionStorage.getItem(RETURN_TO_KEY);
+    sessionStorage.removeItem(RETURN_TO_KEY);
+    return to || '#/';
+  },
+  takeLoginReason() {
+    const reason = sessionStorage.getItem(LOGIN_REASON_KEY);
+    sessionStorage.removeItem(LOGIN_REASON_KEY);
+    return reason;
+  },
+
   getToken() {
     return localStorage.getItem(TOKEN_KEY);
   },
@@ -132,7 +154,7 @@ export async function apiRequest(path, options = {}) {
         isRefreshing = false;
         refreshSubscribers = [];
         auth.clearSession();
-        window.location.hash = '#/auth';
+        auth.requireLogin('Your session expired. Please sign in again.');
         throw refreshErr;
       }
     } else {
@@ -151,7 +173,7 @@ export async function apiRequest(path, options = {}) {
   if (!response.ok) {
     if (response.status === 401 && !path.includes('/auth/login')) {
       auth.clearSession();
-      window.location.hash = '#/auth';
+      auth.requireLogin('Your session expired. Please sign in again.');
     }
     const errMsg =
       responseData?.error?.message ||

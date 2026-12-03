@@ -2,10 +2,31 @@ import { api, auth } from '../api.js';
 import { toast, esc } from '../ui.js';
 
 export async function renderAuth(container) {
-  // Check if URL has ?mode=register
-  const isRegisterParam = window.location.hash.includes('mode=register');
-  let isLogin = !isRegisterParam;
+  const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
+  let isLogin = params.get('mode') !== 'register';
   let role = 'ALUMNI';
+
+  // Set by the Google callback for a new user: Google already confirmed who they are,
+  // they only need to pick their role and department to finish creating the account.
+  let googleSignup = readGoogleSignup(params.get('googleSignup'));
+  if (googleSignup) isLogin = false;
+
+  // Back from Google with an existing account: the server set the refresh cookie, swap it for a session.
+  if (params.get('oauth') === 'success') {
+    container.innerHTML = '<div class="card" style="max-width:480px; margin: var(--space-6) auto; text-align:center; padding: var(--space-6);">Signing you in with Google…</div>';
+    try {
+      const res = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'include' });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.error?.message || 'Google sign-in failed');
+      finishLogin(body.data.token, body.data.user, `Signed in with Google as ${body.data.user.fullName || body.data.user.email}`);
+      return;
+    } catch (err) {
+      params.set('oauthError', err.message);
+    }
+  }
+
+  const initialError = params.get('oauthError');
+  const loginReason = auth.takeLoginReason();
 
   // Fetch departments for registration dropdown
   let departments = [];
@@ -35,6 +56,14 @@ export async function renderAuth(container) {
             <button type="button" id="tab-register" class="${!isLogin ? 'active' : ''}">Create Account</button>
           </div>
 
+          ${loginReason && isLogin ? `<div class="badge badge-neutral" style="display:block; padding: 10px 14px; margin-bottom: 16px; border-radius: var(--radius-sm); font-size: 13px; text-align:center;">${esc(loginReason)}</div>` : ''}
+
+          ${
+            googleSignup
+              ? `<div class="badge badge-success" style="display:block; padding: 10px 14px; margin-bottom: 16px; border-radius: var(--radius-sm); font-size: 13px; white-space: normal;">
+                  Google confirmed <strong>${esc(googleSignup.email)}</strong>. Tell us a little about yourself to finish creating your account.
+                </div>`
+              : `
           <!-- Google OAuth 2.0 / OIDC Button (Lecture 16 Slide 17-21) -->
           <button type="button" id="google-auth-btn" class="btn" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; background: #FFFFFF; color: #3C4043; border: 1px solid var(--border); box-shadow: var(--shadow-sm); font-weight: 600; padding: 10px 16px; margin-bottom: var(--space-4); border-radius: var(--radius-sm); transition: all 0.2s ease;">
             <svg width="18" height="18" viewBox="0 0 24 24">
@@ -50,7 +79,8 @@ export async function renderAuth(container) {
             <div style="flex: 1; height: 1px; background: var(--border);"></div>
             <span style="padding: 0 12px; font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">or with email</span>
             <div style="flex: 1; height: 1px; background: var(--border);"></div>
-          </div>
+          </div>`
+          }
 
           <form id="auth-form" style="display: flex; flex-direction: column;">
             <div id="auth-error" class="badge badge-danger" style="display: none; padding: 10px 14px; margin-bottom: 16px; width: 100%; border-radius: var(--radius-sm); font-size: 13px;"></div>
@@ -70,7 +100,7 @@ export async function renderAuth(container) {
 
               <div class="field">
                 <label class="label">Full Legal Name</label>
-                <input type="text" name="fullName" class="input" required placeholder="e.g. Aarav Patel" />
+                <input type="text" name="fullName" class="input" required placeholder="e.g. Aarav Patel" ${googleSignup ? `value="${esc(googleSignup.fullName)}" readonly` : ''} />
               </div>
 
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
@@ -121,16 +151,16 @@ export async function renderAuth(container) {
 
             <div class="field">
               <label class="label">Email Address</label>
-              <input type="email" name="email" id="email-field" class="input" required placeholder="e.g. name@gec.edu or name@alumni.test" />
+              <input type="email" name="email" id="email-field" class="input" required placeholder="e.g. name@gec.edu or name@alumni.test" ${googleSignup ? `value="${esc(googleSignup.email)}" readonly` : ''} />
             </div>
 
-            <div class="field">
+            ${googleSignup ? '' : `<div class="field">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
                 <label class="label" style="margin: 0;">Password</label>
                 ${isLogin ? '<span class="small muted" style="font-size:12px;">Default Demo: Alumni@123</span>' : ''}
               </div>
               <input type="password" name="password" id="password-field" class="input" required minlength="8" placeholder="••••••••" />
-            </div>
+            </div>`}
 
             <button type="submit" id="submit-btn" class="btn btn-primary" style="width: 100%; margin-top: var(--space-3); height: 44px;">
               ${isLogin ? 'Sign In to GradLink' : 'Complete Registration'}
@@ -165,6 +195,7 @@ export async function renderAuth(container) {
     // Tab buttons
     container.querySelector('#tab-login').addEventListener('click', () => {
       isLogin = true;
+      googleSignup = null;
       render();
     });
 
@@ -173,33 +204,21 @@ export async function renderAuth(container) {
       render();
     });
 
-    // Google OAuth sign-in / registration (Lecture 16 Slide 17-21)
+    // Google OAuth sign-in / registration (Lecture 16 Slide 17-21): full-page redirect to Google.
+    // The server checks the state cookie on the way back and returns here (see the params above).
     const googleBtn = container.querySelector('#google-auth-btn');
     if (googleBtn) {
-      googleBtn.addEventListener('click', async () => {
-        try {
-          googleBtn.disabled = true;
-          googleBtn.textContent = 'Authenticating with Google...';
-          const defaultDept = departments.length ? departments[0].deptId : 1;
-          const mockEmail = `alum.google.${Date.now().toString().slice(-4)}@gmail.com`;
-          const res = await api.post('/auth/oauth/google', {
-            idToken: `mock_google_token_email=${encodeURIComponent(mockEmail)}&name=Google%20Verified%20Alum&sub=google_${Date.now()}`,
-            role: isLogin ? 'ALUMNI' : role,
-            deptId: defaultDept,
-          });
-          const { token, user } = res;
-          auth.setSession(token, user);
-          toast(`Signed in with Google as ${user.fullName || user.email}!`);
-          window.location.hash = '#/';
-          window.dispatchEvent(new CustomEvent('auth-changed'));
-        } catch (err) {
-          const errBox = container.querySelector('#auth-error');
-          errBox.textContent = err.message || 'Google sign-in failed.';
-          errBox.style.display = 'block';
-        } finally {
-          googleBtn.disabled = false;
-        }
+      googleBtn.addEventListener('click', () => {
+        googleBtn.disabled = true;
+        googleBtn.textContent = 'Redirecting to Google…';
+        window.location.href = '/api/auth/oauth/google';
       });
+    }
+
+    if (initialError) {
+      const errBox = container.querySelector('#auth-error');
+      errBox.textContent = initialError;
+      errBox.style.display = 'block';
     }
 
     // Role switcher in registration
@@ -240,13 +259,15 @@ export async function renderAuth(container) {
       submitBtn.textContent = 'Authenticating...';
 
       try {
-        const endpoint = isLogin ? '/auth/login' : '/auth/register';
-        const res = await api.post(endpoint, payload);
+        let res;
+        if (googleSignup) {
+          const { email, fullName, password, ...profile } = payload;
+          res = await api.post('/auth/oauth/google', { ...profile, signupToken: googleSignup.token });
+        } else {
+          res = await api.post(isLogin ? '/auth/login' : '/auth/register', payload);
+        }
         const { token, user } = res;
-        auth.setSession(token, user);
-        toast(isLogin ? `Welcome to GradLink, ${user.fullName || user.email}!` : 'Account successfully registered!');
-        window.location.hash = '#/';
-        window.dispatchEvent(new CustomEvent('auth-changed'));
+        finishLogin(token, user, isLogin ? `Welcome to GradLink, ${user.fullName || user.email}!` : 'Account successfully registered!');
       } catch (err) {
         errBox.textContent = err.message || 'Authentication failed. Please check credentials.';
         errBox.style.display = 'block';
@@ -258,4 +279,22 @@ export async function renderAuth(container) {
   }
 
   render();
+}
+
+function finishLogin(token, user, message) {
+  auth.setSession(token, user);
+  toast(message);
+  window.location.hash = auth.takeReturnTo();
+  window.dispatchEvent(new CustomEvent('auth-changed'));
+}
+
+// Reads the email/name out of the sign-up token for display only; the server verifies the token itself.
+function readGoogleSignup(token) {
+  if (!token) return null;
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return { token, email: payload.email, fullName: payload.fullName };
+  } catch {
+    return null;
+  }
 }
