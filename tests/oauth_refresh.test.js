@@ -223,7 +223,7 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
       // 2. Normal OAuth registration gets ALUMNI role
       const authRes = await api()
         .post('/api/auth/oauth/google')
-        .send({ idToken, role: 'ALUMNI' });
+        .send({ idToken, role: 'ALUMNI', deptId });
 
       expect(authRes.status).toBe(201);
       expect(authRes.body.data.user.role).toBe('ALUMNI');
@@ -236,48 +236,75 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
       expect(adminRes.status).toBe(403);
     });
 
-    // Starts Google sign-in and returns the state the server put in the URL and the cookie it set.
-    async function startGoogleSignIn() {
-      const res = await api().get('/api/auth/oauth/google?format=json');
+    // Starts Google sign-in; returns the state in the Google URL and the cookie the server set.
+    async function startGoogleSignIn(query = '') {
+      const res = await api().get(`/api/auth/oauth/google?format=json${query}`);
       const urlState = new URL(res.body.data.url).searchParams.get('state');
       const cookie = (res.headers['set-cookie'] || []).find((c) => c.startsWith('oauthState='));
       return { res, urlState, cookie: cookie && cookie.split(';')[0] };
     }
+    const callback = (code, state, cookie) => {
+      const req = api().get(`/api/auth/oauth/google/callback?code=${encodeURIComponent(code)}&state=${state}`);
+      return cookie ? req.set('Cookie', cookie) : req;
+    };
+    const setsRefreshCookie = (res) => (res.headers['set-cookie'] || []).some((c) => c.startsWith('refreshToken='));
 
-    it('GET /api/auth/oauth/google provides a Google URL whose state matches an HttpOnly cookie', async () => {
-      const { res, urlState, cookie } = await startGoogleSignIn();
+    it('GET /api/auth/oauth/google redirects to Google with a state that is saved in an HttpOnly cookie', async () => {
+      const { res, urlState, cookie } = await startGoogleSignIn(`&role=STUDENT&deptId=${deptId}`);
 
       expect(res.status).toBe(200);
       expect(res.body.data.url).toContain('https://accounts.google.com/o/oauth2/v2/auth');
       expect(res.body.data.url).toContain('openid');
       expect(urlState).toMatch(/^[0-9a-f]{32}$/);
-      expect(cookie).toBe(`oauthState=${urlState}`);
+      expect(JSON.parse(decodeURIComponent(cookie.slice('oauthState='.length)))).toEqual({ state: urlState, role: 'STUDENT', deptId });
       expect(res.headers['set-cookie'].join(';')).toContain('HttpOnly');
     });
 
-    it('callback rejects a missing or mismatched OAuth state (CSRF) with 400', async () => {
-      const { cookie } = await startGoogleSignIn();
+    it('callback rejects a missing or mismatched OAuth state (CSRF): back to login with an error, no session', async () => {
+      const { cookie } = await startGoogleSignIn(`&deptId=${deptId}`);
       const code = 'test_code_email=csrf.victim@gmail.com&sub=g_csrf';
 
-      const noCookie = await api().get(`/api/auth/oauth/google/callback?code=${encodeURIComponent(code)}&state=abc`);
-      expect(noCookie.status).toBe(400);
-
-      const wrongState = await api()
-        .get(`/api/auth/oauth/google/callback?code=${encodeURIComponent(code)}&state=${'0'.repeat(32)}`)
-        .set('Cookie', cookie);
-      expect(wrongState.status).toBe(400);
+      for (const res of [await callback(code, 'abc'), await callback(code, '0'.repeat(32), cookie)]) {
+        expect(res.status).toBe(302);
+        expect(res.headers.location).toContain('/#/auth?google_error=');
+        expect(setsRefreshCookie(res)).toBe(false);
+      }
+      const { rows } = await pool.query("SELECT 1 FROM users WHERE email = 'csrf.victim@gmail.com'");
+      expect(rows).toHaveLength(0);
     });
 
-    it('callback continues when the state matches the cookie', async () => {
+    it('callback signs up a new Google user with the chosen role and department, without a token in the URL', async () => {
+      const { urlState, cookie } = await startGoogleSignIn(`&role=STUDENT&deptId=${deptId}`);
+      const res = await callback('test_code_email=new.google.student@gmail.com&name=New%20Student&sub=g_new_student', urlState, cookie);
+
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe('/#/auth?google=done');
+      expect(setsRefreshCookie(res)).toBe(true);
+      const { rows } = await pool.query(
+        `SELECT u.role, u.google_id, sp.dept_id FROM users u JOIN student_profile sp ON sp.user_id = u.user_id
+          WHERE u.email = 'new.google.student@gmail.com'`
+      );
+      expect(rows[0]).toEqual({ role: 'STUDENT', google_id: 'g_new_student', dept_id: deptId });
+    });
+
+    it('callback logs in an existing account and links its Google ID', async () => {
       const { urlState, cookie } = await startGoogleSignIn();
-      const code = 'test_code_email=new.google.alum@gmail.com&name=New%20Alum&sub=g_state_ok';
+      const code = `test_code_email=${encodeURIComponent(testUser.email)}&sub=g_existing_link`;
+      const res = await callback(code, urlState, cookie);
 
-      const res = await api()
-        .get(`/api/auth/oauth/google/callback?code=${encodeURIComponent(code)}&state=${urlState}`)
-        .set('Cookie', cookie);
+      expect(res.headers.location).toBe('/#/auth?google=done');
+      expect(setsRefreshCookie(res)).toBe(true);
+      const { rows } = await pool.query('SELECT google_id FROM users WHERE user_id = $1', [testUser.id]);
+      expect(rows[0].google_id).toBe('g_existing_link');
+    });
 
-      expect(res.status).toBe(302); // new user: sent on to the registration form
-      expect(res.headers.location).toContain('mode=register');
+    it('callback asks a new Google user for a department instead of guessing one', async () => {
+      const { urlState, cookie } = await startGoogleSignIn();
+      const res = await callback('test_code_email=no.dept@gmail.com&sub=g_no_dept', urlState, cookie);
+
+      expect(res.headers.location).toContain('google_error=');
+      expect(decodeURIComponent(res.headers.location)).toContain('choose your department');
+      expect(setsRefreshCookie(res)).toBe(false);
     });
 
     it('rejects simulated Google tokens in production (no login as any email)', async () => {
