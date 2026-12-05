@@ -369,7 +369,9 @@ async function topDonorsByCampaign({ campaignId, limit = 5, viewerUserId = null,
  * Idempotently handles asynchronous webhook events from payment gateway provider.
  */
 async function handleWebhookEvent({ event, payload }) {
-  const gatewayOrderId = payload?.orderId || payload?.order_id || payload?.entity?.order_id;
+  // Razorpay nests the payment as payload.payment.entity (and the order as payload.order.entity for order.paid).
+  const payment = payload?.payment?.entity || payload?.entity;
+  const gatewayOrderId = payload?.orderId || payload?.order_id || payment?.order_id || payload?.order?.entity?.id;
   if (!gatewayOrderId) {
     throw ApiError.badRequest('Missing order ID in webhook payload');
   }
@@ -380,7 +382,7 @@ async function handleWebhookEvent({ event, payload }) {
   }
 
   if (event === 'payment.captured' || event === 'order.paid') {
-    const paymentId = payload?.paymentId || payload?.payment_id || payload?.entity?.id || `pay_${Date.now()}`;
+    const paymentId = payload?.paymentId || payload?.payment_id || payment?.id || `pay_${Date.now()}`;
     const signature = payload?.signature || 'webhook_verified';
 
     if (existing.donationStatus === 'SUCCESS') {
@@ -407,7 +409,7 @@ async function handleWebhookEvent({ event, payload }) {
     const failed = await recordPaymentFailure({
       donationId: existing.donationId,
       gatewayOrderId,
-      reason: payload?.reason || payload?.error_description || 'Webhook payment failed notification',
+      reason: payload?.reason || payload?.error_description || payment?.error_description || 'Webhook payment failed notification',
     });
     return { donation: failed, alreadyProcessed: false };
   }

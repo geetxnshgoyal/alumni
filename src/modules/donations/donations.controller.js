@@ -212,7 +212,7 @@ async function topDonors(req, res, next) {
 async function handleWebhook(req, res, next) {
   try {
     const signature = req.get('x-razorpay-signature') || req.get('x-gateway-signature') || req.body?.signature;
-    const rawPayload = req.body;
+    const rawPayload = req.rawBody ? req.rawBody.toString('utf8') : req.body;
 
     // Unsigned webhooks are rejected: anyone can call this URL, only the gateway knows the secret.
     if (!signature || !gateway.verifyWebhookSignature(rawPayload, signature)) {

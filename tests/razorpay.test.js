@@ -34,3 +34,28 @@ test('with Razorpay on: order comes from Razorpay, simulator is off, only a vali
   const ok = await verify(gateway.generateSignature({ orderId: 'order_rzp123', paymentId: 'pay_rzp123' }));
   expect(ok.body.data.donationStatus).toBe('SUCCESS');
 });
+
+test('Razorpay-shaped webhook: signed raw body with its own secret settles the donation', async () => {
+  const deptId = await createDepartment();
+  const admin = await createUser({ role: 'ADMIN' });
+  const donor = await createUser({ role: 'ALUMNI', deptId });
+  const campaign = await api().post('/api/campaigns').set(auth(admin.token))
+    .send({ title: 'Lab fund', description: 'Equipment for the lab', goalAmount: 1000, startDate: '2026-01-01', endDate: '2099-01-01' });
+  const created = await api().post('/api/donations').set(auth(donor.token))
+    .send({ campaignId: campaign.body.data.campaignId, amount: 200 });
+  const { orderId } = created.body.data.gatewayOrder;
+
+  gateway.webhookSecret = 'whsec_test_only';
+  // Spaces matter: Razorpay signs the exact bytes, which JSON.stringify would not reproduce.
+  const raw = `{"event": "payment.captured", "payload": {"payment": {"entity": {"id": "pay_wh1", "order_id": "${orderId}"}}}}`;
+  const send = (sig) => api().post('/api/donations/webhook')
+    .set('Content-Type', 'application/json').set('x-razorpay-signature', sig).send(raw);
+  try {
+    expect((await send(gateway.generateWebhookSignature(raw, gateway.keySecret))).status).toBe(400);
+    const ok = await send(gateway.generateWebhookSignature(raw));
+    expect(ok.status).toBe(200);
+    expect(ok.body.donationStatus).toBe('SUCCESS');
+  } finally {
+    gateway.webhookSecret = gateway.keySecret;
+  }
+});

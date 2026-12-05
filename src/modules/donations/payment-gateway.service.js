@@ -13,6 +13,8 @@ class PaymentGatewayService {
   constructor({ keyId = TEST_KEY_ID, keySecret = TEST_KEY_SECRET } = {}) {
     this.keyId = keyId;
     this.keySecret = keySecret;
+    // Razorpay signs webhooks with the secret typed in its Webhooks screen, not the API key secret.
+    this.webhookSecret = process.env.PAYMENT_GATEWAY_WEBHOOK_SECRET || keySecret;
     // Real Razorpay Checkout only when test keys are configured; live keys are ignored so no real money can move.
     this.useRazorpay =
       process.env.NODE_ENV !== 'test' &&
@@ -126,7 +128,7 @@ class PaymentGatewayService {
    * @param {string} secret - webhook secret (defaults to keySecret)
    * @returns {string}
    */
-  generateWebhookSignature(payload, secret = this.keySecret) {
+  generateWebhookSignature(payload, secret = this.webhookSecret) {
     const raw = typeof payload === 'string' ? payload : JSON.stringify(payload);
     return crypto.createHmac('sha256', secret).update(raw).digest('hex');
   }
@@ -138,7 +140,7 @@ class PaymentGatewayService {
    * @param {string} secret
    * @returns {boolean}
    */
-  verifyWebhookSignature(payload, signature, secret = this.keySecret) {
+  verifyWebhookSignature(payload, signature, secret = this.webhookSecret) {
     if (!payload || !signature) return false;
     const expected = this.generateWebhookSignature(payload, secret);
     try {

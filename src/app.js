@@ -34,7 +34,8 @@ app.use(
 // call the API from another site with cookies; reflecting every origin let any website do so.
 app.use(cors({ origin: env.corsOrigins.length ? env.corsOrigins : false, credentials: true }));
 app.use(cookieParser());
-app.use(express.json({ limit: '100kb' }));
+// rawBody keeps the exact bytes so the Razorpay webhook signature can be checked.
+app.use(express.json({ limit: '100kb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
 if (env.NODE_ENV !== 'test') app.use(morgan(env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 
 app.use('/api', apiLimiter, apiRoutes);
