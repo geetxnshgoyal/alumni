@@ -1,4 +1,4 @@
-import { api } from '../api.js';
+import { api, auth } from '../api.js';
 import { $, esc, badge, toast, loading, avatar } from '../ui.js';
 
 export async function renderProfile(container) {
@@ -125,8 +125,42 @@ export async function renderProfile(container) {
             </div>
           </form>
         </div>
+
+        <div class="card" style="margin-top: var(--space-5);">
+          <div class="card-header"><h3>Change password</h3></div>
+          <form id="password-form" style="display: flex; flex-direction: column; max-width: 420px;">
+            <div class="field">
+              <label class="label" for="current-password">Current password</label>
+              <input type="password" id="current-password" name="currentPassword" class="input" required autocomplete="current-password" />
+            </div>
+            <div class="field">
+              <label class="label" for="new-password">New password</label>
+              <input type="password" id="new-password" name="newPassword" class="input" required minlength="8" autocomplete="new-password" placeholder="8+ characters, with a letter and a number" />
+            </div>
+            <p class="small muted" style="margin: 0 0 var(--space-3);">Changing it signs you out everywhere. Accounts created with Google have no password here.</p>
+            <button type="submit" class="btn btn-primary" style="align-self: flex-start;">Update password</button>
+          </form>
+        </div>
       </div>
     `;
+
+    container.querySelector('#password-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const btn = e.target.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        await api.patch('/auth/password', { currentPassword: fd.get('currentPassword'), newPassword: fd.get('newPassword') });
+        // The server revoked every session, so sign in again with the new password.
+        auth.clearSession();
+        toast('Password updated. Please sign in with your new password.', 'success');
+        window.location.hash = '#/auth';
+        window.dispatchEvent(new CustomEvent('auth-changed'));
+      } catch (err) {
+        toast(Array.isArray(err.details) ? err.details.map((d) => d.message).join('. ') : err.message || 'Could not update password', 'error');
+        btn.disabled = false;
+      }
+    });
 
     const form = container.querySelector('#profile-form');
     form.addEventListener('submit', async (e) => {
