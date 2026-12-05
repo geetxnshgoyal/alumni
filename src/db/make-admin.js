@@ -6,7 +6,23 @@
 //   removed. Its campaigns, surveys, events and job posts are handed to the new admin first, so nothing is lost.
 //   Pass --keep-demo-admin to skip that.
 //
-// Works on whichever database DATABASE_URL points to (your .env locally, or the Render database).
+// Local database:  npm run make-admin -- someone@example.com
+// Live (Render):    npm run make-admin:live -- someone@example.com
+//   uses LIVE_DATABASE_URL from your .env (Render -> alumni_db -> Connect -> External Database URL).
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '../../.env'), quiet: true });
+
+// --live must switch databases before ./pool connects (dotenv never overrides a value set here).
+const LIVE = process.argv.includes('--live');
+if (LIVE) {
+  if (!process.env.LIVE_DATABASE_URL) {
+    console.error('Add LIVE_DATABASE_URL=<Render External Database URL> to your .env first.');
+    process.exit(1);
+  }
+  process.env.DATABASE_URL = process.env.LIVE_DATABASE_URL;
+  process.env.DATABASE_SSL = 'true';
+}
+
 const { pool, withTransaction } = require('./pool');
 const adminAccess = require('../modules/admin/adminAccess.model');
 const audit = require('../modules/audit/audit.model');
@@ -32,14 +48,15 @@ async function removeDemoAdmin(newAdminId) {
 }
 
 async function main() {
-  const email = (process.argv[2] || '').trim().toLowerCase();
+  const email = (process.argv.slice(2).find((a) => !a.startsWith('--')) || '').trim().toLowerCase();
   const keepDemo = process.argv.includes('--keep-demo-admin');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    console.error('Usage: npm run make-admin -- someone@example.com [--keep-demo-admin]');
+    console.error('Usage: npm run make-admin -- someone@example.com   (live site: npm run make-admin:live -- someone@example.com)');
     process.exitCode = 1;
     return;
   }
 
+  console.log(`Database: ${LIVE ? 'LIVE (Render)' : 'local'}`);
   const { rows } = await pool.query('SELECT user_id, role FROM users WHERE email = $1', [email]);
   if (!rows.length) {
     const invited = await adminAccess.createInvite(email, null);
