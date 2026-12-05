@@ -370,7 +370,10 @@ export async function renderCampaigns(container) {
     const win = window.open('', '_blank'); // opened before the await so popup blockers allow it
     try {
       const html = await api.get(`/donations/${donationId}/receipt`, { format: 'html' });
-      win.location.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+      win.document.write(html);
+      win.document.close();
+      // The page's CSP blocks the receipt's inline onclick, so wire the Print button from here.
+      win.document.querySelector('button')?.addEventListener('click', () => win.print());
     } catch (err) {
       win?.close();
       toast(err.message || 'Could not open receipt', 'error');

@@ -75,6 +75,9 @@ async function accept(req, res) {
   if (connection.receiverId !== req.user.id) {
     throw ApiError.forbidden('Only the receiver can accept a connection request');
   }
+  if (connection.status !== 'PENDING') {
+    throw ApiError.conflict(`This request is already ${connection.status}`);
+  }
 
   const updated = await connections.updateStatus(id, 'ACCEPTED');
 
@@ -98,6 +101,9 @@ async function reject(req, res) {
 
   if (connection.receiverId !== req.user.id) {
     throw ApiError.forbidden('Only the receiver can reject a connection request');
+  }
+  if (connection.status !== 'PENDING') {
+    throw ApiError.conflict(`This request is already ${connection.status}`);
   }
 
   const updated = await connections.updateStatus(id, 'REJECTED');

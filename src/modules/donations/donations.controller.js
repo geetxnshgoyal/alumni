@@ -335,7 +335,7 @@ async function getReceipt(req, res, next) {
     <div class="footer">
       <p>This electronic receipt is automatically generated and acknowledged by ${receiptData.organization} under certificate ref <code>${receiptData.taxExemptCode}</code>. Retain this acknowledgment for tax records.</p>
       <div class="no-print" style="margin-top:20px; text-align:center;">
-        <button onclick="window.print()" style="background:#2563eb; color:#fff; border:none; padding:10px 20px; border-radius:6px; cursor:pointer; font-weight:600;">Print Receipt</button>
+        <button style="background:#2563eb; color:#fff; border:none; padding:10px 20px; border-radius:6px; cursor:pointer; font-weight:600;">Print Receipt</button>
       </div>
     </div>
   </div>

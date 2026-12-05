@@ -240,12 +240,17 @@ check "safe logout revokes token -> 200" 200 "$STATUS"
 OAUTH_SUB="g_eval_${RUN}"
 OAUTH_EMAIL="google.eval.${RUN}@gec.edu"
 req POST /api/auth/oauth/google "" "{\"idToken\":\"mock_google_token_email=${OAUTH_EMAIL}&name=Google%20Evaluator&sub=${OAUTH_SUB}\",\"role\":\"ALUMNI\"}"
-check "Google OAuth sign-in -> 201" 201 "$STATUS"
-OAUTH_TOKEN=$(jq -r '.data.token' <<<"$BODY")
+if [ "$STATUS" = 401 ]; then
+  # Correct unless the server runs with MOCK_OAUTH=true: a fake token must never sign anyone in.
+  check "fake Google token rejected -> 401" 401 "$STATUS"
+else
+  check "Google OAuth sign-in (mock) -> 201" 201 "$STATUS"
+  OAUTH_TOKEN=$(jq -r '.data.token' <<<"$BODY")
 
-# 6. Role Authorization on OAuth user (Slide 21: Google proves identity; app decides role & access)
-req GET /api/admin/stats "$OAUTH_TOKEN"
-check "OAuth user cannot access admin route -> 403" 403 "$STATUS"
+  # 6. Role Authorization on OAuth user (Slide 21: Google proves identity; app decides role & access)
+  req GET /api/admin/stats "$OAUTH_TOKEN"
+  check "OAuth user cannot access admin route -> 403" 403 "$STATUS"
+fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

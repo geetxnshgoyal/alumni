@@ -122,7 +122,16 @@ async function cancelEvent(req, res) {
     );
   }
 
-  const updated = await events.update(id, { status: 'CANCELLED' });
+  const updated = await withTransaction(async (client) => {
+    const cancelled = await events.update(id, { status: 'CANCELLED' }, client);
+    await client.query(
+      `INSERT INTO notification (user_id, notif_type, title, body, link_url)
+       SELECT user_id, 'EVENT_CANCELLED', $2, $3, $4
+         FROM event_registration WHERE event_id = $1 AND reg_status IN ('REGISTERED', 'WAITLISTED')`,
+      [id, `Cancelled: ${existing.title}`, `The event "${existing.title}" has been cancelled.`, `#/events/${id}`]
+    );
+    return cancelled;
+  });
   await audit.log({ actorId: req.user.id, action: 'EVENT_CANCEL', entityName: 'event', entityId: id, ip: req.ip });
   res.json({ data: updated });
 }

@@ -40,7 +40,7 @@ async function listSurveys(req, res, next) {
     const isAdmin = req.user?.role === 'ADMIN';
 
     // Non-admin can only see ACTIVE or CLOSED surveys, not DRAFT
-    const filterStatus = !isAdmin && !status ? 'ACTIVE' : status;
+    const filterStatus = !isAdmin && (!status || status === 'DRAFT') ? 'ACTIVE' : status;
 
     const { rows, total } = await surveys.listSurveys({
       status: filterStatus,
@@ -67,7 +67,7 @@ async function getSurveyById(req, res, next) {
 
     const userId = req.user ? (req.user.id || req.user.userId) : null;
     const survey = await surveys.findSurveyById(surveyId, { userId });
-    if (!survey) {
+    if (!survey || (survey.status === 'DRAFT' && req.user?.role !== 'ADMIN')) {
       throw new ApiError(404, 'Survey not found');
     }
 

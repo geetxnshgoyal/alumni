@@ -79,6 +79,11 @@ async function apply(req, res) {
     throw ApiError.badRequest('Cannot apply to a closed or inactive job post');
   }
 
+  // applyBy is a YYYY-MM-DD string and the whole of that day still counts.
+  if (job.applyBy && job.applyBy < new Date().toISOString().slice(0, 10)) {
+    throw ApiError.badRequest('The application deadline for this job has passed');
+  }
+
   const existing = await jobs.findApplication(jobId, req.user.id);
   if (existing) {
     throw ApiError.conflict('You have already applied to this job');
