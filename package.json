@@ -13,7 +13,8 @@
     "seed": "node src/db/seed.js",
     "test": "jest --runInBand",
     "demo": "bash scripts/demo-checkpoint.sh",
-    "make-admin": "node src/db/make-admin.js"
+    "make-admin": "node src/db/make-admin.js",
+    "make-admin:live": "node src/db/make-admin.js --live"
   },
   "engines": {
     "node": ">=20"
