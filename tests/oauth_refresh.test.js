@@ -1,5 +1,8 @@
 const { api, setupDb, resetDb, closeDb, createDepartment, createUser, pool } = require('./helpers');
 
+// The refresh token lives only in the HttpOnly cookie, never in a response body.
+const refreshCookieOf = (res) => (res.headers['set-cookie'] || []).find((c) => c.startsWith('refreshToken='))?.split(';')[0];
+
 beforeAll(setupDb);
 afterAll(closeDb);
 beforeEach(resetDb);
@@ -21,7 +24,7 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
 
       expect(res.status).toBe(200);
       expect(res.body.data.token).toBeDefined();
-      expect(res.body.data.refreshToken).toBeDefined();
+      expect(res.body.data.refreshToken).toBeUndefined(); // scripts on the page must not see it
 
       // Verify Set-Cookie header contains HttpOnly refreshToken
       const cookies = res.headers['set-cookie'];
@@ -47,7 +50,7 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
 
       expect(res.status).toBe(201);
       expect(res.body.data.token).toBeDefined();
-      expect(res.body.data.refreshToken).toBeDefined();
+      expect(res.body.data.refreshToken).toBeUndefined();
       expect(res.headers['set-cookie'].some((c) => c.includes('refreshToken='))).toBe(true);
     });
   });
@@ -59,19 +62,20 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
         .post('/api/auth/login')
         .send({ email: testUser.email, password: testUser.password });
 
-      const initialRefreshToken = loginRes.body.data.refreshToken;
+      const initialRefreshToken = refreshCookieOf(loginRes);
       const initialAccessToken = loginRes.body.data.token;
 
       // 2. Call Refresh endpoint
       const refreshRes = await api()
         .post('/api/auth/refresh')
-        .send({ refreshToken: initialRefreshToken });
+        .set('Cookie', initialRefreshToken);
 
       expect(refreshRes.status).toBe(200);
       expect(refreshRes.body.data.token).toBeDefined();
       expect(refreshRes.body.data.token).not.toEqual(initialAccessToken);
-      expect(refreshRes.body.data.refreshToken).toBeDefined();
-      expect(refreshRes.body.data.refreshToken).not.toEqual(initialRefreshToken);
+      expect(refreshRes.body.data.refreshToken).toBeUndefined();
+      expect(refreshCookieOf(refreshRes)).toBeDefined();
+      expect(refreshCookieOf(refreshRes)).not.toEqual(initialRefreshToken);
 
       // Verify new token works for authenticated requests
       const meRes = await api()
@@ -89,7 +93,7 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
     it('rejects unknown or invalid refresh token with 401', async () => {
       const res = await api()
         .post('/api/auth/refresh')
-        .send({ refreshToken: 'invalid_fake_refresh_token_hex_string' });
+        .set('Cookie', 'refreshToken=invalid_fake_refresh_token_hex_string');
       expect(res.status).toBe(401);
     });
   });
@@ -101,19 +105,19 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
         .post('/api/auth/login')
         .send({ email: testUser.email, password: testUser.password });
 
-      const token1 = loginRes.body.data.refreshToken;
+      const token1 = refreshCookieOf(loginRes);
 
       // 2. Legitimate Refresh (Token 1 -> Token 2)
       const refresh1 = await api()
         .post('/api/auth/refresh')
-        .send({ refreshToken: token1 });
+        .set('Cookie', token1);
       expect(refresh1.status).toBe(200);
-      const token2 = refresh1.body.data.refreshToken;
+      const token2 = refreshCookieOf(refresh1);
 
       // 3. Replay Attack: Attacker tries to use already-rotated Token 1 again!
       const replayAttempt = await api()
         .post('/api/auth/refresh')
-        .send({ refreshToken: token1 });
+        .set('Cookie', token1);
 
       expect(replayAttempt.status).toBe(403);
       expect(replayAttempt.body.error.message).toMatch(/reuse detected/i);
@@ -121,7 +125,7 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
       // 4. Verification: The active Token 2 in that family has now ALSO been revoked and denied
       const subsequentRefresh = await api()
         .post('/api/auth/refresh')
-        .send({ refreshToken: token2 });
+        .set('Cookie', token2);
 
       expect([401, 403]).toContain(subsequentRefresh.status);
     });
@@ -133,12 +137,12 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
         .post('/api/auth/login')
         .send({ email: testUser.email, password: testUser.password });
 
-      const refreshToken = loginRes.body.data.refreshToken;
+      const refreshToken = refreshCookieOf(loginRes);
 
       // Logout
       const logoutRes = await api()
         .post('/api/auth/logout')
-        .send({ refreshToken });
+        .set('Cookie', refreshToken);
 
       expect(logoutRes.status).toBe(200);
       expect(logoutRes.body.data.message).toMatch(/logged out/i);
@@ -146,7 +150,7 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
       // Attempting to refresh with the logged-out token must fail
       const refreshRes = await api()
         .post('/api/auth/refresh')
-        .send({ refreshToken });
+        .set('Cookie', refreshToken);
 
       expect(refreshRes.status).toBe(401);
     });
@@ -169,7 +173,7 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
 
       expect(res.status).toBe(201);
       expect(res.body.data.token).toBeDefined();
-      expect(res.body.data.refreshToken).toBeDefined();
+      expect(res.body.data.refreshToken).toBeUndefined();
       expect(res.body.data.user.email).toBe(googleEmail);
       expect(res.body.data.user.role).toBe('ALUMNI');
 
@@ -250,18 +254,18 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
     const setsRefreshCookie = (res) => (res.headers['set-cookie'] || []).some((c) => c.startsWith('refreshToken='));
 
     it('GET /api/auth/oauth/google redirects to Google with a state that is saved in an HttpOnly cookie', async () => {
-      const { res, urlState, cookie } = await startGoogleSignIn(`&role=STUDENT&deptId=${deptId}`);
+      const { res, urlState, cookie } = await startGoogleSignIn();
 
       expect(res.status).toBe(200);
       expect(res.body.data.url).toContain('https://accounts.google.com/o/oauth2/v2/auth');
       expect(res.body.data.url).toContain('openid');
       expect(urlState).toMatch(/^[0-9a-f]{32}$/);
-      expect(JSON.parse(decodeURIComponent(cookie.slice('oauthState='.length)))).toEqual({ state: urlState, role: 'STUDENT', deptId });
+      expect(JSON.parse(decodeURIComponent(cookie.slice('oauthState='.length)))).toEqual({ state: urlState });
       expect(res.headers['set-cookie'].join(';')).toContain('HttpOnly');
     });
 
     it('callback rejects a missing or mismatched OAuth state (CSRF): back to login with an error, no session', async () => {
-      const { cookie } = await startGoogleSignIn(`&deptId=${deptId}`);
+      const { cookie } = await startGoogleSignIn();
       const code = 'test_code_email=csrf.victim@gmail.com&sub=g_csrf';
 
       for (const res of [await callback(code, 'abc'), await callback(code, '0'.repeat(32), cookie)]) {
@@ -273,18 +277,56 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
       expect(rows).toHaveLength(0);
     });
 
-    it('callback signs up a new Google user with the chosen role and department, without a token in the URL', async () => {
-      const { urlState, cookie } = await startGoogleSignIn(`&role=STUDENT&deptId=${deptId}`);
+    const cookieOf = (res, name) => (res.headers['set-cookie'] || []).find((c) => c.startsWith(`${name}=`))?.split(';')[0];
+
+    it('a new Google user signs in without choosing anything first, then finishes with role and department', async () => {
+      const { urlState, cookie } = await startGoogleSignIn();
       const res = await callback('test_code_email=new.google.student@gmail.com&name=New%20Student&sub=g_new_student', urlState, cookie);
 
+      // 1. No account yet: sent to the finish step with a signed pending cookie, not signed in
       expect(res.status).toBe(302);
-      expect(res.headers.location).toBe('/#/auth?google=done');
-      expect(setsRefreshCookie(res)).toBe(true);
+      expect(res.headers.location).toBe('/#/auth?google=complete');
+      expect(setsRefreshCookie(res)).toBe(false);
+      const pending = cookieOf(res, 'googlePending');
+      expect(pending).toBeDefined();
+      expect((await pool.query("SELECT 1 FROM users WHERE email = 'new.google.student@gmail.com'")).rows).toHaveLength(0);
+
+      // 2. The finish screen shows who they are
+      const who = await api().get('/api/auth/oauth/google/pending').set('Cookie', pending);
+      expect(who.body.data).toMatchObject({ email: 'new.google.student@gmail.com', fullName: 'New Student' });
+
+      // 3. Picking role + department creates the account and signs in
+      const done = await api().post('/api/auth/oauth/google/complete').set('Cookie', pending).send({ role: 'STUDENT', deptId });
+      expect(done.status).toBe(201);
+      expect(done.body.data.token).toBeDefined();
+      expect(setsRefreshCookie(done)).toBe(true);
       const { rows } = await pool.query(
         `SELECT u.role, u.google_id, sp.dept_id FROM users u JOIN student_profile sp ON sp.user_id = u.user_id
           WHERE u.email = 'new.google.student@gmail.com'`
       );
       expect(rows[0]).toEqual({ role: 'STUDENT', google_id: 'g_new_student', dept_id: deptId });
+    });
+
+    it('the finish step cannot be used without a genuine pending cookie', async () => {
+      const noCookie = await api().post('/api/auth/oauth/google/complete').send({ role: 'ALUMNI', deptId });
+      expect(noCookie.status).toBe(401);
+
+      // A token signed with the plain JWT secret (like an access token) must not pass as a pending identity
+      const jwt = require('jsonwebtoken');
+      const env = require('../src/config/env');
+      const forged = jwt.sign({ identity: { email: 'attacker@gmail.com', googleId: 'x', fullName: 'X', emailVerified: true } }, env.JWT_SECRET);
+      const res = await api().post('/api/auth/oauth/google/complete').set('Cookie', `googlePending=${forged}`).send({ role: 'ALUMNI', deptId });
+      expect(res.status).toBe(401);
+      expect((await pool.query("SELECT 1 FROM users WHERE email = 'attacker@gmail.com'")).rows).toHaveLength(0);
+    });
+
+    it('the finish step rejects an unknown department and ADMIN as a role', async () => {
+      const { urlState, cookie } = await startGoogleSignIn();
+      const res = await callback('test_code_email=picky@gmail.com&sub=g_picky', urlState, cookie);
+      const pending = cookieOf(res, 'googlePending');
+
+      expect((await api().post('/api/auth/oauth/google/complete').set('Cookie', pending).send({ role: 'ALUMNI', deptId: 999999 })).status).toBe(400);
+      expect((await api().post('/api/auth/oauth/google/complete').set('Cookie', pending).send({ role: 'ADMIN', deptId })).status).toBe(400);
     });
 
     it('callback logs in an existing account and links its Google ID', async () => {
@@ -298,14 +340,6 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
       expect(rows[0].google_id).toBe('g_existing_link');
     });
 
-    it('callback asks a new Google user for a department instead of guessing one', async () => {
-      const { urlState, cookie } = await startGoogleSignIn();
-      const res = await callback('test_code_email=no.dept@gmail.com&sub=g_no_dept', urlState, cookie);
-
-      expect(res.headers.location).toContain('/#/auth?mode=register&google_error='); // opens Create Account
-      expect(decodeURIComponent(res.headers.location)).toContain('New to GradLink?');
-      expect(setsRefreshCookie(res)).toBe(false);
-    });
 
     it('rejects simulated Google tokens in production (no login as any email)', async () => {
       const env = require('../src/config/env');

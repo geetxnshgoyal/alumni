@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const env = require('../../config/env');
 const { withTransaction } = require('../../db/pool');
 const ApiError = require('../../utils/ApiError');
@@ -62,7 +63,6 @@ async function register(req, res) {
     data: {
       token: tokenBundle.token,
       accessToken: tokenBundle.accessToken,
-      refreshToken: tokenBundle.refreshToken,
       user: await users.getFullProfile(userId),
     },
   });
@@ -117,7 +117,6 @@ async function login(req, res) {
     data: {
       token: tokenBundle.token,
       accessToken: tokenBundle.accessToken,
-      refreshToken: tokenBundle.refreshToken,
       user: await users.getFullProfile(user.user_id),
     },
   });
@@ -126,7 +125,7 @@ async function login(req, res) {
 // POST /api/auth/refresh (Lecture 16 Slide 13, 14, 15)
 // Rotates the refresh token, detects replay attacks, and issues new Access Token
 async function refresh(req, res) {
-  const rawToken = req.cookies?.refreshToken || req.body?.refreshToken;
+  const rawToken = req.cookies?.refreshToken; // HttpOnly cookie only: scripts never see this token
 
   if (!rawToken) {
     throw ApiError.unauthorized('Refresh token is required');
@@ -166,7 +165,6 @@ async function refresh(req, res) {
     data: {
       token: newAccessToken,
       accessToken: newAccessToken,
-      refreshToken: result.newRawToken,
       user: result.user,
     },
   });
@@ -175,7 +173,7 @@ async function refresh(req, res) {
 // POST /api/auth/logout (Lecture 16 Slide 16)
 // Safe logout: revokes server-side refresh token and clears client cookie
 async function logout(req, res) {
-  const rawToken = req.cookies?.refreshToken || req.body?.refreshToken;
+  const rawToken = req.cookies?.refreshToken; // HttpOnly cookie only: scripts never see this token
 
   if (rawToken) {
     await tokenModel.revokeRefreshToken(rawToken);
@@ -202,8 +200,7 @@ async function logout(req, res) {
 
 // POST /api/auth/oauth/google (Lecture 16 Slide 17-21)
 // Direct OAuth 2.0 / OIDC identity verification and sign-in
-const NEW_GOOGLE_USER_MESSAGE =
-  "New to GradLink? Choose Alumni or Student and your department below, then click Continue with Google again.";
+const NEW_GOOGLE_USER_MESSAGE = 'Choose your role and department to finish creating your account';
 
 // Signs a verified Google identity in: links or logs in an existing account, or creates a new
 // ALUMNI/STUDENT account with the chosen department. Shared by the JSON route and the redirect callback.
@@ -303,7 +300,6 @@ async function googleAuth(req, res) {
     data: {
       token: tokenBundle.token,
       accessToken: tokenBundle.accessToken,
-      refreshToken: tokenBundle.refreshToken,
       user: await users.getFullProfile(user.user_id),
     },
   });
@@ -324,13 +320,10 @@ const oauthStateCookieOptions = () => ({
 // completes a simulated Google sign-in through the same callback.
 const simulateGoogle = () => env.NODE_ENV === 'development' && process.env.MOCK_OAUTH === 'true';
 
-// GET /api/auth/oauth/google?role=ALUMNI&deptId=3: starts the redirect to Google.
-// role and deptId are only used if this Google account is new; they ride along in the state cookie.
+// GET /api/auth/oauth/google: starts the redirect to Google (same for new and returning users).
 function googleRedirect(req, res) {
   const state = crypto.randomBytes(16).toString('hex');
-  const role = req.query.role === 'STUDENT' ? 'STUDENT' : 'ALUMNI';
-  const deptId = Number.parseInt(req.query.deptId, 10) || null;
-  res.cookie(OAUTH_STATE_COOKIE, JSON.stringify({ state, role, deptId }), oauthStateCookieOptions());
+  res.cookie(OAUTH_STATE_COOKIE, JSON.stringify({ state }), oauthStateCookieOptions());
 
   const url = simulateGoogle()
     ? `/api/auth/oauth/google/callback?state=${state}&code=${encodeURIComponent(
@@ -343,9 +336,24 @@ function googleRedirect(req, res) {
   res.redirect(url);
 }
 
+// A first-time Google user still has to pick a role and department. Until they do, their
+// Google-verified identity waits in a signed 15-minute HttpOnly cookie, so the finishing step
+// can't be forged or replayed for another email. Its own secret keeps it from ever passing as a login token.
+const GOOGLE_PENDING_COOKIE = 'googlePending';
+const pendingSecret = () => `${env.JWT_SECRET}:google-pending`;
+const pendingCookieOptions = () => ({ ...oauthStateCookieOptions(), maxAge: 15 * 60 * 1000 });
+
+function readPendingIdentity(req) {
+  try {
+    return jwt.verify(req.cookies?.[GOOGLE_PENDING_COOKIE] || '', pendingSecret()).identity;
+  } catch {
+    throw ApiError.unauthorized('Your Google sign-in expired. Please click Continue with Google again.');
+  }
+}
+
 // GET /api/auth/oauth/google/callback: Google sends the browser back here with ?code&state.
-// Success sets the HttpOnly refresh cookie and returns to the app, which then calls /auth/refresh
-// for an access token, so no token ever appears in the URL. Errors go back to the login page.
+// Returning users: the HttpOnly refresh cookie is set and the app trades it for an access token
+// (no token ever appears in the URL). New users: sent to the finish-account step. Errors: login page.
 async function googleCallback(req, res) {
   const { code, state } = req.query;
   let saved = {};
@@ -356,6 +364,7 @@ async function googleCallback(req, res) {
   }
   res.clearCookie(OAUTH_STATE_COOKIE, { ...oauthStateCookieOptions(), maxAge: undefined }); // one use only
 
+  let identity;
   try {
     const stateOk =
       typeof state === 'string' &&
@@ -369,16 +378,36 @@ async function googleCallback(req, res) {
       throw ApiError.badRequest('Authorization code missing from Google redirect callback');
     }
 
-    const identity = await oauthService.verifyGoogleIdentity({ code });
-    const { user } = await signInWithGoogle(identity, { role: saved.role, deptId: saved.deptId }, req);
+    identity = await oauthService.verifyGoogleIdentity({ code });
+    const { user } = await signInWithGoogle(identity, {}, req);
     await issueAuthTokens(user, { res });
     res.redirect('/#/auth?google=done');
   } catch (err) {
     if (!(err instanceof ApiError)) throw err;
-    // A first-time Google user lands on Create Account, where role and department are chosen.
-    const needsSignup = err.details?.some((d) => d.field === 'deptId');
-    res.redirect(`/#/auth?${needsSignup ? 'mode=register&' : ''}google_error=${encodeURIComponent(err.message)}`);
+    if (identity && err.details?.some((d) => d.field === 'deptId')) {
+      const pending = jwt.sign({ identity }, pendingSecret(), { expiresIn: '15m' });
+      res.cookie(GOOGLE_PENDING_COOKIE, pending, pendingCookieOptions());
+      return res.redirect('/#/auth?google=complete');
+    }
+    res.redirect(`/#/auth?google_error=${encodeURIComponent(err.message)}`);
   }
+}
+
+// GET /api/auth/oauth/google/pending: name and email for the finish-account screen.
+function googlePending(req, res) {
+  const { fullName, email, avatarUrl } = readPendingIdentity(req);
+  res.json({ data: { fullName, email, avatarUrl } });
+}
+
+// POST /api/auth/oauth/google/complete { role, deptId }: creates the account and signs in.
+async function googleComplete(req, res) {
+  const identity = readPendingIdentity(req);
+  const { role, deptId } = req.valid.body;
+  const { user } = await signInWithGoogle(identity, { role, deptId }, req);
+  res.clearCookie(GOOGLE_PENDING_COOKIE, { ...pendingCookieOptions(), maxAge: undefined });
+
+  const tokenBundle = await issueAuthTokens(user, { res });
+  res.status(201).json({ data: { token: tokenBundle.token, accessToken: tokenBundle.accessToken, user: await users.getFullProfile(user.user_id) } });
 }
 
 // PATCH /api/auth/password
@@ -405,5 +434,7 @@ module.exports = {
   googleAuth,
   googleRedirect,
   googleCallback,
+  googlePending,
+  googleComplete,
   changePassword,
 };
