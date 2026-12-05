@@ -26,6 +26,19 @@ req() {
   STATUS=$(printf '%s' "$out" | tail -n1)
 }
 login() { req POST /api/auth/login "" "{\"email\":\"$1\",\"password\":\"$2\"}"; }
+# reqc <method> <path> [cookie] [json-body] -> like req, but sends a Cookie header the way a browser
+# would and puts any new HttpOnly refresh cookie in NEW_REFRESH (the token is never in the body).
+reqc() {
+  local hdr; hdr=$(mktemp)
+  local args=(-s -D "$hdr" -w '\n%{http_code}' -X "$1" "$BASE$2" -H 'Content-Type: application/json')
+  [ -n "${3:-}" ] && args+=(-H "Cookie: $3")
+  [ -n "${4:-}" ] && args+=(--data "$4")
+  local out; out=$(curl "${args[@]}")
+  BODY=$(printf '%s' "$out" | sed '$d')
+  STATUS=$(printf '%s' "$out" | tail -n1)
+  NEW_REFRESH=$(grep -i '^set-cookie: refreshToken=' "$hdr" | head -1 | sed -E 's/^[Ss]et-[Cc]ookie: (refreshToken=[^;]*).*/\1/' | tr -d '\r')
+  rm -f "$hdr"
+}
 
 section "L9  Deployment: health check"
 req GET /api/health
@@ -218,22 +231,23 @@ check "admin updates feedback to CLOSED -> 200" "200 CLOSED" "$STATUS $(jq -r '.
 
 section "L16 Modern Authentication: Dual Tokens, Rotation, Replay Attack Detection & Google OAuth2"
 # 1. Dual Token issuance on login
-login "$ADMIN_EMAIL" "$ADMIN_PASSWORD"
-CHECK_REFRESH_TOKEN=$(jq -r '.data.refreshToken' <<<"$BODY")
-check "dual tokens: refresh token returned" true "$(jq '.data.refreshToken | type == "string"' <<<"$BODY")"
+reqc POST /api/auth/login "" "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}"
+CHECK_REFRESH_TOKEN=$NEW_REFRESH
+check "dual tokens: access token in body" true "$(jq '.data.token | type == "string"' <<<"$BODY")"
+check "refresh token only in an HttpOnly cookie, not the body" "true null" "$([ -n "$CHECK_REFRESH_TOKEN" ] && echo true || echo false) $(jq -r '.data.refreshToken' <<<"$BODY")"
 
 # 2. Token refresh & rotation (Slide 14)
-req POST /api/auth/refresh "" "{\"refreshToken\":\"$CHECK_REFRESH_TOKEN\"}"
+reqc POST /api/auth/refresh "$CHECK_REFRESH_TOKEN"
 check "POST /api/auth/refresh -> 200 (rotated)" 200 "$STATUS"
-ROTATED_TOKEN=$(jq -r '.data.refreshToken' <<<"$BODY")
-check "new rotated refresh token issued" true "$([ "$CHECK_REFRESH_TOKEN" != "$ROTATED_TOKEN" ] && echo true || echo false)"
+ROTATED_TOKEN=$NEW_REFRESH
+check "new rotated refresh token issued" true "$([ -n "$ROTATED_TOKEN" ] && [ "$CHECK_REFRESH_TOKEN" != "$ROTATED_TOKEN" ] && echo true || echo false)"
 
 # 3. Replay attack detection (Slide 15)
-req POST /api/auth/refresh "" "{\"refreshToken\":\"$CHECK_REFRESH_TOKEN\"}"
+reqc POST /api/auth/refresh "$CHECK_REFRESH_TOKEN"
 check "replay attack with old rotated token -> 403" 403 "$STATUS"
 
 # 4. Safe Logout (Slide 16)
-req POST /api/auth/logout "" "{\"refreshToken\":\"$ROTATED_TOKEN\"}"
+reqc POST /api/auth/logout "$ROTATED_TOKEN"
 check "safe logout revokes token -> 200" 200 "$STATUS"
 
 # 5. Google OAuth 2.0 / OIDC Identity Proof & Sign-in (Slide 17-21)
