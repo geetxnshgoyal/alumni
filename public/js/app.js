@@ -271,7 +271,8 @@ async function router() {
   if (!app) return;
 
   const rawHash = window.location.hash || '#/';
-  const path = rawHash.split('?')[0];
+  // Notification links look like #/jobs/4 or #/events/5: open that list page instead of falling back to home.
+  const path = rawHash.split('?')[0].replace(/^(#\/(?:jobs|events))\/\d+$/, '$1');
 
   document.body.classList.toggle('page-auth', path === '#/auth');
 

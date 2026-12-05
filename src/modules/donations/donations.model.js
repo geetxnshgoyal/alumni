@@ -68,7 +68,7 @@ async function createOrder({ campaignId, donorId, amount, currency = 'INR', isAn
 
     // 1. Verify campaign exists and is actively accepting contributions
     const { rows: campRows } = await client.query(
-      `SELECT campaign_id, title, status, end_date
+      `SELECT campaign_id, title, status, end_date < CURRENT_DATE AS ended
          FROM campaign
         WHERE campaign_id = $1
           FOR SHARE`,
@@ -82,6 +82,10 @@ async function createOrder({ campaignId, donorId, amount, currency = 'INR', isAn
     const campaign = campRows[0];
     if (campaign.status !== 'ACTIVE') {
       throw ApiError.badRequest(`Campaign is not active for donations (status: ${campaign.status})`);
+    }
+
+    if (campaign.ended) {
+      throw ApiError.badRequest('This campaign has ended');
     }
 
     // 2. Insert donation with status INITIATED

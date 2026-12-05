@@ -128,9 +128,10 @@ export async function apiRequest(path, options = {}) {
           onRefreshed(newToken);
           return apiRequest(path, { ...options, isRetry: true });
         }
+        throw new Error('Refresh failed');
       } catch (refreshErr) {
         isRefreshing = false;
-        refreshSubscribers = [];
+        onRefreshed(null); // fail the queued requests too, or their pages spin forever
         auth.clearSession();
         window.location.hash = '#/auth';
         throw refreshErr;
@@ -139,6 +140,7 @@ export async function apiRequest(path, options = {}) {
       // If refresh is already in-flight, queue this request
       return new Promise((resolve, reject) => {
         addRefreshSubscriber((newToken) => {
+          if (!newToken) return reject(new Error('Session expired. Please sign in again.'));
           options.headers = { ...options.headers, Authorization: `Bearer ${newToken}` };
           apiRequest(path, { ...options, isRetry: true })
             .then(resolve)

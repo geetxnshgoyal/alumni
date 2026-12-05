@@ -195,6 +195,16 @@ async function submitResponse({ surveyId, userId, answers }, db = { query }) {
         }
       }
 
+      if (a?.optionIds?.length) {
+        const { rows: [{ count }] } = await tx.query(
+          'SELECT COUNT(*)::int AS count FROM question_option WHERE question_id = $1 AND option_id = ANY($2::int[])',
+          [q.questionId, a.optionIds]
+        );
+        if (count !== a.optionIds.length || (q.questionType !== 'MULTI_CHOICE' && count > 1)) {
+          throw new ApiError(400, `Invalid selection for question "${q.questionText}"`);
+        }
+      }
+
       if (a) {
         if (q.questionType === 'RATING' && a.ratingValue !== null && a.ratingValue !== undefined) {
           if (a.ratingValue < 1 || a.ratingValue > 5) {

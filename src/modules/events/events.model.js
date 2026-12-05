@@ -110,7 +110,7 @@ async function list(
   const conditions = [];
   const values = [];
 
-  if (!includeDrafts && !status) {
+  if (!includeDrafts) {
     conditions.push(`e.status != 'DRAFT'`);
   }
 
