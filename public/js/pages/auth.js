@@ -137,6 +137,10 @@ export async function renderAuth(container) {
             </button>
           </form>
 
+          <p class="small muted" style="text-align: center; margin: var(--space-4) 0 0;">
+            By continuing you agree to how we handle your data in our <a href="/privacy.html">Privacy Policy</a>.
+          </p>
+
           ${
             isLogin
               ? `
