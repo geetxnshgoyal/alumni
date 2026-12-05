@@ -73,6 +73,7 @@ describe('POST /api/auth/register', () => {
     await api().post('/api/auth/register').send(alumniBody());
     const res = await api().post('/api/auth/register').send({ ...alumniBody(), email: 'other@example.com' });
     expect(res.status).toBe(409);
+    expect(res.body.error.message).toBe('This enrollment number is already registered');
     const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM users');
     expect(rows[0].n).toBe(1); // transaction rolled back the second user
   });
