@@ -302,8 +302,8 @@ describe('Lecture 16: Modern Authentication Architectures (Access + Refresh Toke
       const { urlState, cookie } = await startGoogleSignIn();
       const res = await callback('test_code_email=no.dept@gmail.com&sub=g_no_dept', urlState, cookie);
 
-      expect(res.headers.location).toContain('google_error=');
-      expect(decodeURIComponent(res.headers.location)).toContain('choose your department');
+      expect(res.headers.location).toContain('/#/auth?mode=register&google_error='); // opens Create Account
+      expect(decodeURIComponent(res.headers.location)).toContain('New to GradLink?');
       expect(setsRefreshCookie(res)).toBe(false);
     });
 

@@ -199,6 +199,9 @@ async function logout(req, res) {
 
 // POST /api/auth/oauth/google (Lecture 16 Slide 17-21)
 // Direct OAuth 2.0 / OIDC identity verification and sign-in
+const NEW_GOOGLE_USER_MESSAGE =
+  "New to GradLink? Choose Alumni or Student and your department below, then click Continue with Google again.";
+
 // Signs a verified Google identity in: links or logs in an existing account, or creates a new
 // ALUMNI/STUDENT account with the chosen department. Shared by the JSON route and the redirect callback.
 async function signInWithGoogle(identity, { role = 'ALUMNI', deptId, profile = {} }, req) {
@@ -235,7 +238,7 @@ async function signInWithGoogle(identity, { role = 'ALUMNI', deptId, profile = {
   // New user. "Google proves identity; your app decides access and assigns roles."
   const assignedRole = role === 'STUDENT' ? 'STUDENT' : 'ALUMNI'; // never ADMIN via Google
   if (!deptId || !(await departments.findById(deptId))) {
-    throw ApiError.badRequest('Please choose your department to finish signing up with Google');
+    throw ApiError.badRequest(NEW_GOOGLE_USER_MESSAGE, [{ location: 'body', field: 'deptId', message: 'Department is required for new accounts' }]);
   }
 
   const userId = await withTransaction(async (client) => {
@@ -328,7 +331,7 @@ function googleRedirect(req, res) {
 
   const url = simulateGoogle()
     ? `/api/auth/oauth/google/callback?state=${state}&code=${encodeURIComponent(
-        `test_code_email=demo.google.${Date.now().toString().slice(-5)}@gmail.com&name=Google Demo User&sub=g_demo_${Date.now()}`
+        'test_code_email=demo.google@gmail.com&name=Google Demo User&sub=g_demo_user'
       )}`
     : oauthService.getGoogleAuthUrl({ state });
   if (req.query.format === 'json') {
@@ -369,7 +372,9 @@ async function googleCallback(req, res) {
     res.redirect('/#/auth?google=done');
   } catch (err) {
     if (!(err instanceof ApiError)) throw err;
-    res.redirect(`/#/auth?google_error=${encodeURIComponent(err.message)}`);
+    // A first-time Google user lands on Create Account, where role and department are chosen.
+    const needsSignup = err.details?.some((d) => d.field === 'deptId');
+    res.redirect(`/#/auth?${needsSignup ? 'mode=register&' : ''}google_error=${encodeURIComponent(err.message)}`);
   }
 }
 
