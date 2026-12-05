@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const ApiError = require('../../utils/ApiError');
 
 const TEST_KEY_ID = process.env.PAYMENT_GATEWAY_KEY_ID || 'rzp_test_alumni2026';
 const TEST_KEY_SECRET = process.env.PAYMENT_GATEWAY_KEY_SECRET || 'test_secret_key_alumni_platform_2026';
@@ -12,6 +13,10 @@ class PaymentGatewayService {
   constructor({ keyId = TEST_KEY_ID, keySecret = TEST_KEY_SECRET } = {}) {
     this.keyId = keyId;
     this.keySecret = keySecret;
+    // Real Razorpay Checkout only when test keys are configured; live keys are ignored so no real money can move.
+    this.useRazorpay =
+      process.env.NODE_ENV !== 'test' &&
+      Boolean(process.env.PAYMENT_GATEWAY_KEY_ID?.startsWith('rzp_test_') && process.env.PAYMENT_GATEWAY_KEY_SECRET);
   }
 
   /**
@@ -27,10 +32,12 @@ class PaymentGatewayService {
       throw new Error('Order amount must be greater than zero');
     }
 
-    const randomSuffix = crypto.randomBytes(8).toString('hex');
-    const orderId = `order_test_${randomSuffix}`;
+    const orderId = this.useRazorpay
+      ? await this.createRazorpayOrder({ amount, currency, receipt })
+      : `order_test_${crypto.randomBytes(8).toString('hex')}`;
 
     return {
+      mode: this.useRazorpay ? 'razorpay' : 'simulator',
       orderId,
       amount: Math.round(amount * 100) / 100,
       currency,
@@ -39,6 +46,24 @@ class PaymentGatewayService {
       status: 'created',
       createdAt: new Date().toISOString(),
     };
+  }
+
+  async createRazorpayOrder({ amount, currency, receipt }) {
+    const response = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Basic ${Buffer.from(`${this.keyId}:${this.keySecret}`).toString('base64')}`,
+      },
+      // Razorpay counts in paise and caps the receipt at 40 characters.
+      body: JSON.stringify({ amount: Math.round(amount * 100), currency, receipt: String(receipt || '').slice(0, 40) }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      console.error('Razorpay order failed', response.status, await response.text());
+      throw new ApiError(502, 'The payment gateway could not create an order. Please try again.');
+    }
+    return (await response.json()).id;
   }
 
   /**

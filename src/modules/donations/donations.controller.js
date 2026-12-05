@@ -36,6 +36,7 @@ async function createOrder(req, res, next) {
           amount: gatewayOrder.amount,
           currency: gatewayOrder.currency,
           keyId: gatewayOrder.keyId,
+          mode: gatewayOrder.mode,
         },
       },
     });
@@ -83,9 +84,10 @@ async function verifyPayment(req, res, next) {
 
 // Test-mode checkout: plays the gateway's hosted checkout page, which in a real integration
 // (e.g. Razorpay Checkout) returns paymentId + signature to the browser after the user pays.
-// shortcut: always on because the gateway is a test-mode simulator; remove when a live gateway is wired in.
+// Simulator only: with Razorpay configured this would hand out signatures for unpaid orders.
 async function testCheckout(req, res, next) {
   try {
+    if (gateway.useRazorpay) throw ApiError.notFound('Simulated checkout is disabled');
     const donation = await donations.findById(req.valid.params.id);
     if (!donation || donation.donorId !== req.user.id) {
       throw ApiError.notFound('Donation record not found');

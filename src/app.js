@@ -16,8 +16,17 @@ if (env.NODE_ENV === 'production') app.set('trust proxy', 1);
 
 app.use(
   helmet({
+    // Razorpay's bank/OTP popups must be able to report back, and its checkout checks the referrer.
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
     contentSecurityPolicy: {
-      directives: { 'img-src': ["'self'", 'data:', 'https:'] }, // profile photos may be hosted elsewhere
+      directives: {
+        'img-src': ["'self'", 'data:', 'https:'], // profile photos may be hosted elsewhere
+        // Razorpay Checkout (test mode): its script, popup frame and API calls.
+        'script-src': ["'self'", 'https://checkout.razorpay.com'],
+        'frame-src': ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
+        'connect-src': ["'self'", 'https://api.razorpay.com', 'https://lumberjack.razorpay.com'],
+      },
     },
   })
 );

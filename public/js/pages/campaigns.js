@@ -401,6 +401,38 @@ export async function renderCampaigns(container) {
     });
   });
 
+  async function payWithRazorpay(donation, order) {
+    if (!window.Razorpay) {
+      await new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('Could not load the payment window. Check your connection.'));
+        document.head.appendChild(script);
+      });
+    }
+    closeModal(); // so our dialog doesn't sit on top of Razorpay's
+    return new Promise((resolve, reject) => {
+      new window.Razorpay({
+        key: order.keyId,
+        order_id: order.orderId,
+        amount: Math.round(order.amount * 100),
+        currency: order.currency,
+        name: 'GradLink',
+        description: 'Alumni campaign donation (test mode)',
+        handler: (r) => resolve({ gatewayPaymentId: r.razorpay_payment_id, signature: r.razorpay_signature }),
+        modal: {
+          ondismiss: async () => {
+            await api
+              .post('/donations/fail', { donationId: donation.donationId, gatewayOrderId: order.orderId, reason: 'Checkout closed' })
+              .catch(() => {});
+            reject(new Error('Payment cancelled'));
+          },
+        },
+      }).open();
+    });
+  }
+
   $('#donate-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = $('#submit-donation-btn');
@@ -416,8 +448,11 @@ export async function renderCampaigns(container) {
       const res = await api.post('/donations', { campaignId, amount, isAnonymous });
       const { donation, gatewayOrder } = res;
 
-      // 2. Test-mode checkout returns the signed payment, like a real gateway's checkout popup
-      const payment = await api.post(`/donations/${donation.donationId}/test-checkout`, {});
+      // 2. The checkout returns a signed payment: Razorpay's popup when configured, else the built-in simulator
+      const payment =
+        gatewayOrder.mode === 'razorpay'
+          ? await payWithRazorpay(donation, gatewayOrder)
+          : await api.post(`/donations/${donation.donationId}/test-checkout`, {});
 
       // 3. Server verifies the HMAC signature and settles the donation; api.post throws on failure
       await api.post('/donations/verify', {
