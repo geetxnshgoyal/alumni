@@ -127,7 +127,6 @@ export async function renderAuth(container) {
             <div class="field">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
                 <label class="label" style="margin: 0;">Password</label>
-                ${isLogin ? '<span class="small muted" style="font-size:12px;">Default Demo: Alumni@123</span>' : ''}
               </div>
               <input type="password" name="password" id="password-field" class="input" required minlength="8" placeholder="${isLogin ? '••••••••' : '8+ characters, with a letter and a number'}" />
             </div>
@@ -141,27 +140,6 @@ export async function renderAuth(container) {
             By continuing you agree to how we handle your data in our <a href="/privacy.html">Privacy Policy</a>.
           </p>
 
-          ${
-            isLogin
-              ? `
-            <!-- Fast Demo Autofill Helper -->
-            <div style="margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--border);">
-              <span class="caption" style="display:block; margin-bottom: 8px; color: var(--text-dim);">Quick Demo Logins</span>
-              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                <button type="button" class="btn btn-sm btn-secondary demo-btn" data-email="admin@alumni.test" data-pass="Admin@12345">
-                  Admin Demo
-                </button>
-                <button type="button" class="btn btn-sm btn-secondary demo-btn" data-email="aarav@alumni.test" data-pass="Alumni@123">
-                  Alumni (Aarav)
-                </button>
-                <button type="button" class="btn btn-sm btn-secondary demo-btn" data-email="harsh@student.test" data-pass="Alumni@123">
-                  Student (Harsh)
-                </button>
-              </div>
-            </div>
-          `
-              : ''
-          }
         </div>
       </div>
     `;
@@ -181,24 +159,11 @@ export async function renderAuth(container) {
     const googleBtn = container.querySelector('#google-auth-btn');
     if (googleBtn) {
       googleBtn.addEventListener('click', () => {
-        // Real OAuth redirect: the server sends the browser to Google and back to /auth/oauth/google/callback.
-        // Role and department only matter for a first-time Google user, so they come from the register tab.
-        const params = new URLSearchParams();
-        if (!isLogin) {
-          params.set('role', role);
-          const dept = container.querySelector('select[name="deptId"]')?.value;
-          // Without a department a new account is only bounced back here, so say so before leaving.
-          if (!dept) {
-            const errBox = container.querySelector('#auth-error');
-            errBox.textContent = 'Choose your department first, then click Continue with Google.';
-            errBox.style.display = 'block';
-            return;
-          }
-          params.set('deptId', dept);
-        }
+        // Works from either tab: returning users are signed straight in, and a first-time Google
+        // user picks their role and department afterwards, on the finish-account screen.
         googleBtn.disabled = true;
         googleBtn.textContent = 'Redirecting to Google...';
-        window.location.href = `/api/auth/oauth/google?${params}`;
+        window.location.href = '/api/auth/oauth/google';
       });
     }
 
@@ -207,15 +172,6 @@ export async function renderAuth(container) {
       btn.addEventListener('click', () => {
         role = btn.dataset.role;
         render();
-      });
-    });
-
-    // Demo buttons autofill
-    container.querySelectorAll('.demo-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        container.querySelector('#email-field').value = btn.dataset.email;
-        container.querySelector('#password-field').value = btn.dataset.pass;
-        container.querySelector('#auth-form').dispatchEvent(new Event('submit'));
       });
     });
 
@@ -268,6 +224,8 @@ export async function renderAuth(container) {
   if (returned.get('google_error')) {
     errBox.textContent = returned.get('google_error');
     errBox.style.display = 'block';
+  } else if (returned.get('google') === 'complete') {
+    await renderGoogleFinish(container, departments);
   } else if (returned.get('google') === 'done') {
     try {
       const { token, user } = await api.post('/auth/refresh', {});
@@ -280,4 +238,70 @@ export async function renderAuth(container) {
       errBox.style.display = 'block';
     }
   }
+}
+
+// First-time Google user: Google already proved who they are, so only role and department remain.
+async function renderGoogleFinish(container, departments) {
+  let who;
+  try {
+    who = await api.get('/auth/oauth/google/pending');
+  } catch (err) {
+    window.location.hash = `#/auth?google_error=${encodeURIComponent(err.message)}`;
+    return;
+  }
+
+  container.innerHTML = `
+    <div style="width: 100%; max-width: 480px; margin: var(--space-6) auto;">
+      <div class="card" style="box-shadow: var(--shadow-md); padding: var(--space-6);">
+        <div style="text-align: center; margin-bottom: var(--space-5);">
+          <img src="/icon.svg" width="44" height="44" alt="" style="display: inline-block; margin-bottom: 12px;" />
+          <h1 style="font-size: 22px; font-weight: 800; margin-bottom: 4px;">Finish creating your account</h1>
+          <p class="small text-muted" style="margin: 0;">Signed in with Google as <strong>${esc(who.fullName)}</strong> (${esc(who.email)})</p>
+        </div>
+        <form id="google-finish-form" style="display: flex; flex-direction: column;">
+          <div id="finish-error" class="badge badge-danger" style="display: none; white-space: normal; line-height: 1.5; padding: 10px 14px; margin-bottom: 16px; width: 100%; border-radius: var(--radius-sm); font-size: 13px;"></div>
+          <fieldset class="field" style="border: 0; padding: 0; margin: 0 0 var(--space-4);">
+            <legend class="label">I am joining as</legend>
+            <div style="display: flex; gap: 8px;">
+              <label class="btn btn-secondary" style="flex: 1; gap: 8px;"><input type="radio" name="role" value="ALUMNI" checked /> Graduated Alumni</label>
+              <label class="btn btn-secondary" style="flex: 1; gap: 8px;"><input type="radio" name="role" value="STUDENT" /> Current Student</label>
+            </div>
+          </fieldset>
+          <div class="field">
+            <label class="label" for="finish-dept">Department</label>
+            <select id="finish-dept" name="deptId" class="select" required>
+              <option value="">Select your department</option>
+              ${departments.map((d) => `<option value="${d.deptId}">${esc(d.deptCode)} — ${esc(d.deptName)}</option>`).join('')}
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: var(--space-3); height: 44px;">Create my account</button>
+        </form>
+        <p class="small muted" style="text-align: center; margin: var(--space-4) 0 0;">
+          You can add your graduation year, company and skills later on My Profile.
+        </p>
+      </div>
+    </div>
+  `;
+
+  container.querySelector('#google-finish-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = new FormData(e.target);
+    const errBox = container.querySelector('#finish-error');
+    const btn = e.target.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const { token, user } = await api.post('/auth/oauth/google/complete', {
+        role: form.get('role'),
+        deptId: Number(form.get('deptId')),
+      });
+      auth.setSession(token, user);
+      toast(`Welcome to GradLink, ${user.fullName || user.email}!`);
+      window.location.hash = '#/';
+      window.dispatchEvent(new CustomEvent('auth-changed'));
+    } catch (err) {
+      errBox.textContent = err.message || 'Could not create your account. Please try again.';
+      errBox.style.display = 'block';
+      btn.disabled = false;
+    }
+  });
 }

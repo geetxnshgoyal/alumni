@@ -76,4 +76,9 @@ const googleAuth = z
     path: ['idToken'],
   });
 
-module.exports = { register, login, changePassword, refresh, googleAuth };
+const googleComplete = z.object({
+  role: z.enum(['ALUMNI', 'STUDENT']),
+  deptId: z.coerce.number().int().positive(),
+});
+
+module.exports = { register, login, changePassword, refresh, googleAuth, googleComplete };

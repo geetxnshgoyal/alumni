@@ -525,6 +525,7 @@ async function auditTab(tab, filters = {}) {
           <div style="display: flex; gap: 8px; align-items: center;">
             <button type="submit" class="btn btn-primary btn-sm">Filter</button>
             <button type="button" class="btn btn-secondary btn-sm" id="audit-clear">Clear</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="audit-export">Export CSV</button>
           </div>
         </form>
 
@@ -559,6 +560,27 @@ async function auditTab(tab, filters = {}) {
 
     tab.querySelector('#audit-clear')?.addEventListener('click', () => {
       auditTab(tab, {});
+    });
+
+    // Downloads the filtered log through the API client, which carries the admin's login token.
+    tab.querySelector('#audit-export')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = 'Exporting...';
+      try {
+        const csv = await api.get('/admin/audit-logs/export', filters);
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+        link.download = `gradlink-audit-log-${new Date().toISOString().slice(0, 10)}.csv`;
+        link.click();
+        URL.revokeObjectURL(link.href);
+        toast('Audit log exported', 'success');
+      } catch (err) {
+        toast(err.message || 'Export failed', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Export CSV';
+      }
     });
   } catch (err) {
     tab.innerHTML = `<div class="card" style="color:var(--danger); padding:var(--space-5);">Failed to load audit logs: ${esc(err.message)}</div>`;

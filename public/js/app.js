@@ -284,52 +284,58 @@ async function router() {
 
   window.scrollTo({ top: 0, behavior: 'instant' });
 
+  // Each navigation renders into its own fresh container. Pages load data before drawing, so a
+  // slow page could finish after the user had moved on and draw over the new page; now it only
+  // draws into its old, detached container, which is no longer on screen.
+  const page = document.createElement('div');
+  app.replaceChildren(page);
+
   switch (path) {
     case '#/':
-      await renderHome(app);
+      await renderHome(page);
       break;
     case '#/auth':
-      renderAuth(app);
+      renderAuth(page);
       break;
     case '#/directory':
-      await renderDirectory(app);
+      await renderDirectory(page);
       break;
     case '#/network':
-      await renderNetwork(app);
+      await renderNetwork(page);
       break;
     case '#/campaigns':
-      await renderCampaigns(app);
+      await renderCampaigns(page);
       break;
     case '#/jobs':
-      await renderJobs(app);
+      await renderJobs(page);
       break;
     case '#/events':
-      await renderEvents(app);
+      await renderEvents(page);
       break;
     case '#/stories':
-      await renderStories(app);
+      await renderStories(page);
       break;
     case '#/surveys':
-      await renderSurveys(app);
+      await renderSurveys(page);
       break;
     case '#/feedback':
-      await renderFeedback(app);
+      await renderFeedback(page);
       break;
     case '#/profile':
-      await renderProfile(app);
+      await renderProfile(page);
       break;
     case '#/notifications':
-      await renderNotifications(app);
+      await renderNotifications(page);
       break;
     case '#/admin':
       if (!auth.isAdmin()) {
         window.location.hash = '#/';
         return;
       }
-      await renderAdmin(app);
+      await renderAdmin(page);
       break;
     default:
-      await renderHome(app);
+      await renderHome(page);
       break;
   }
 }
