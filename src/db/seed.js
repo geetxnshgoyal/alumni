@@ -39,6 +39,11 @@ const students = [
 ];
 
 async function seed() {
+  // Demo accounts use passwords that are public in this repo, so never create them on a real server.
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Refusing to seed demo data in production: demo accounts have publicly known passwords.');
+  }
+
   await migrate({ silent: true });
   const passwordHash = await hashPassword(DEMO_PASSWORD);
   const adminEmail = (process.env.SEED_ADMIN_EMAIL || 'admin@alumni.test').toLowerCase();
