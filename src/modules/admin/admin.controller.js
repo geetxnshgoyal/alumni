@@ -76,6 +76,35 @@ async function auditLogs(req, res) {
   res.json({ data: rows, pagination: paginationMeta(params, total) });
 }
 
+// One CSV cell. Values starting with = + - @ (or a tab/CR) are prefixed with ' so spreadsheet apps
+// show them as text instead of running them as formulas (CSV/formula injection).
+const csvCell = (value) => {
+  let text = value === null || value === undefined ? '' : String(value instanceof Date ? value.toISOString() : value);
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+};
+
+const AUDIT_EXPORT_LIMIT = 10000;
+
+// GET /api/admin/audit-logs/export?action&outcome&from&to: the filtered audit log as a CSV download.
+// shortcut: exports the newest 10,000 matching rows in one response; stream it if logs grow much larger.
+async function exportAuditLogs(req, res) {
+  const { action, outcome, from, to } = req.valid.query;
+  const { rows } = await audit.list({ action, outcome, from, to, page: 1, limit: AUDIT_EXPORT_LIMIT });
+
+  await audit.log({ actorId: req.user.id, action: 'AUDIT_EXPORT', entityName: 'audit_log', ip: req.ip });
+
+  const header = ['Time (UTC)', 'Actor email', 'Actor ID', 'Action', 'Entity', 'Entity ID', 'Outcome', 'Error code', 'IP address'];
+  const lines = rows.map((l) =>
+    [l.createdAt, l.actorEmail, l.actorId, l.action, l.entityName, l.entityId, l.outcome, l.errorCode, l.ipAddress].map(csvCell).join(',')
+  );
+  const day = new Date().toISOString().slice(0, 10);
+  res
+    .set('Content-Type', 'text/csv; charset=utf-8')
+    .set('Content-Disposition', `attachment; filename="gradlink-audit-log-${day}.csv"`)
+    .send([header.map(csvCell).join(','), ...lines].join('\r\n'));
+}
+
 // GET /api/admin/users
 async function listUsers(req, res) {
   const params = req.valid.query;
@@ -141,6 +170,7 @@ async function cancelAdminInvite(req, res) {
 }
 
 module.exports = {
+  exportAuditLogs,
   stats,
   verifyAlumni,
   setAccountStatus,
