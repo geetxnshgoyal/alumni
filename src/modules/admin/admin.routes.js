@@ -18,5 +18,6 @@ router.post('/admins', validate({ body: schemas.adminEmail }), controller.grantA
 router.delete('/admins/:id', validate({ params: schemas.idParam }), controller.revokeAdmin);
 router.delete('/admin-invites', validate({ body: schemas.adminEmail }), controller.cancelAdminInvite);
 router.get('/audit-logs', validate({ query: schemas.auditQuery }), controller.auditLogs);
+router.get('/audit-logs/export', validate({ query: schemas.auditQuery }), controller.exportAuditLogs);
 
 module.exports = router;
