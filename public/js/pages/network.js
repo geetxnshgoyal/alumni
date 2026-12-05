@@ -94,12 +94,17 @@ export async function renderNetwork(container) {
     }
   }
 
+  // The badge counts and the open tab ask for the same list at the same moment: share that one request.
+  const pending = {};
+  const getConnections = (status) =>
+    (pending[status] ??= api.get('/connections', { status, limit: 50 }).finally(() => delete pending[status]));
+
   // Update counts badge
   async function updateCounts() {
     try {
       const [acceptedRes, pendingRes] = await Promise.all([
-        api.get('/connections', { status: 'ACCEPTED', limit: 1 }),
-        api.get('/connections', { status: 'PENDING', limit: 50 })
+        getConnections('ACCEPTED'),
+        getConnections('PENDING')
       ]);
       const connCountEl = container.querySelector('#connections-count');
       const reqCountEl = container.querySelector('#requests-count');
@@ -126,7 +131,7 @@ export async function renderNetwork(container) {
     content.innerHTML = loading('Loading your connections...');
 
     try {
-      const res = await api.get('/connections', { status: 'ACCEPTED', limit: 50 });
+      const res = await getConnections('ACCEPTED');
       const connectionsList = res?.data || [];
 
       if (!connectionsList.length) {
@@ -229,7 +234,7 @@ export async function renderNetwork(container) {
     content.innerHTML = loading('Loading connection requests...');
 
     try {
-      const res = await api.get('/connections', { status: 'PENDING', limit: 50 });
+      const res = await getConnections('PENDING');
       const allPending = res?.data || [];
       const incoming = allPending.filter(c => c.receiverId === user.id);
       const outgoing = allPending.filter(c => c.requesterId === user.id);
@@ -417,7 +422,7 @@ export async function renderNetwork(container) {
     content.innerHTML = loading('Loading messages and conversations...');
 
     try {
-      const res = await api.get('/connections', { status: 'ACCEPTED', limit: 50 });
+      const res = await getConnections('ACCEPTED');
       const connectionsList = res?.data || [];
 
       if (!connectionsList.length) {

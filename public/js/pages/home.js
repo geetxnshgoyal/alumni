@@ -5,24 +5,6 @@ export async function renderHome(container) {
   const user = auth.getUser();
   const isAuth = auth.isAuthenticated();
 
-  let healthStatus = 'Connected';
-  let dbStatus = 'PostgreSQL';
-  try {
-    const health = await api.get('/health');
-    healthStatus = health?.status === 'ok' ? 'Online' : 'Connected';
-  } catch {
-    healthStatus = 'Active';
-  }
-
-  // Fetch recent campaigns for live preview card
-  let sampleCampaigns = [];
-  try {
-    const campRes = await api.get('/campaigns', { limit: 2 });
-    sampleCampaigns = campRes?.items || campRes || [];
-  } catch {
-    sampleCampaigns = [];
-  }
-
   // Real numbers for the stat row; a failed request shows "—" instead of a made-up figure.
   // shortcut: sums the first 100 campaigns; add a stats endpoint if there are ever more.
   const [campaignsRes, storiesRes, eventsRes] = await Promise.allSettled([
@@ -31,6 +13,7 @@ export async function renderHome(container) {
     api.getPage('/events', { limit: 1 }),
   ]);
   const allCampaigns = campaignsRes.status === 'fulfilled' ? campaignsRes.value?.items || campaignsRes.value || [] : null;
+  const sampleCampaigns = (allCampaigns || []).slice(0, 2); // the preview cards reuse the same response
   const stats = {
     raised: allCampaigns && allCampaigns.reduce((sum, c) => sum + (Number(c.amountRaised) || 0), 0),
     activeCampaigns: allCampaigns && allCampaigns.filter((c) => c.status === 'ACTIVE').length,
