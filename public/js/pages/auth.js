@@ -176,29 +176,18 @@ export async function renderAuth(container) {
     // Google OAuth sign-in / registration (Lecture 16 Slide 17-21)
     const googleBtn = container.querySelector('#google-auth-btn');
     if (googleBtn) {
-      googleBtn.addEventListener('click', async () => {
-        try {
-          googleBtn.disabled = true;
-          googleBtn.textContent = 'Authenticating with Google...';
-          const defaultDept = departments.length ? departments[0].deptId : 1;
-          const mockEmail = `alum.google.${Date.now().toString().slice(-4)}@gmail.com`;
-          const res = await api.post('/auth/oauth/google', {
-            idToken: `mock_google_token_email=${encodeURIComponent(mockEmail)}&name=Google%20Verified%20Alum&sub=google_${Date.now()}`,
-            role: isLogin ? 'ALUMNI' : role,
-            deptId: defaultDept,
-          });
-          const { token, user } = res;
-          auth.setSession(token, user);
-          toast(`Signed in with Google as ${user.fullName || user.email}!`);
-          window.location.hash = '#/';
-          window.dispatchEvent(new CustomEvent('auth-changed'));
-        } catch (err) {
-          const errBox = container.querySelector('#auth-error');
-          errBox.textContent = err.message || 'Google sign-in failed.';
-          errBox.style.display = 'block';
-        } finally {
-          googleBtn.disabled = false;
+      googleBtn.addEventListener('click', () => {
+        // Real OAuth redirect: the server sends the browser to Google and back to /auth/oauth/google/callback.
+        // Role and department only matter for a first-time Google user, so they come from the register tab.
+        const params = new URLSearchParams();
+        if (!isLogin) {
+          params.set('role', role);
+          const dept = container.querySelector('select[name="deptId"]')?.value;
+          if (dept) params.set('deptId', dept);
         }
+        googleBtn.disabled = true;
+        googleBtn.textContent = 'Redirecting to Google...';
+        window.location.href = `/api/auth/oauth/google?${params}`;
       });
     }
 
@@ -258,4 +247,23 @@ export async function renderAuth(container) {
   }
 
   render();
+
+  // Back from Google: the callback set the HttpOnly refresh cookie, so trade it for an access token.
+  const returned = new URLSearchParams(window.location.hash.split('?')[1] || '');
+  const errBox = container.querySelector('#auth-error');
+  if (returned.get('google_error')) {
+    errBox.textContent = returned.get('google_error');
+    errBox.style.display = 'block';
+  } else if (returned.get('google') === 'done') {
+    try {
+      const { token, user } = await api.post('/auth/refresh', {});
+      auth.setSession(token, user);
+      toast(`Signed in with Google as ${user.fullName || user.email}!`);
+      window.location.hash = '#/';
+      window.dispatchEvent(new CustomEvent('auth-changed'));
+    } catch (err) {
+      errBox.textContent = err.message || 'Google sign-in failed. Please try again.';
+      errBox.style.display = 'block';
+    }
+  }
 }

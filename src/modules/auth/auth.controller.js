@@ -199,21 +199,20 @@ async function logout(req, res) {
 
 // POST /api/auth/oauth/google (Lecture 16 Slide 17-21)
 // Direct OAuth 2.0 / OIDC identity verification and sign-in
-async function googleAuth(req, res) {
-  const { idToken, code, role = 'ALUMNI', deptId } = req.valid.body;
+const NEW_GOOGLE_USER_MESSAGE =
+  "New to GradLink? Choose Alumni or Student and your department below, then click Continue with Google again.";
 
-  // 1. Google proves identity (OIDC)
-  const identity = await oauthService.verifyGoogleIdentity({ idToken, code });
+// Signs a verified Google identity in: links or logs in an existing account, or creates a new
+// ALUMNI/STUDENT account with the chosen department. Shared by the JSON route and the redirect callback.
+async function signInWithGoogle(identity, { role = 'ALUMNI', deptId, profile = {} }, req) {
   // Accounts are matched by email below, so an unverified Google email could take over someone's account.
   if (!identity.emailVerified) {
     throw ApiError.unauthorized('Your Google account email is not verified');
   }
 
-  // 2. Look up existing user by Google ID or Email
-  let user = (await users.findByGoogleId(identity.googleId)) || (await users.findByEmail(identity.email));
+  const user = (await users.findByGoogleId(identity.googleId)) || (await users.findByEmail(identity.email));
 
   if (user) {
-    // Existing user: link Google ID if not yet linked
     if (!user.google_id) {
       await users.linkGoogleId(user.user_id, identity.googleId, identity.avatarUrl);
     }
@@ -232,29 +231,15 @@ async function googleAuth(req, res) {
     }
 
     await users.recordLoginSuccess(user.user_id);
-    await audit.log({
-      actorId: user.user_id,
-      action: 'LOGIN_GOOGLE',
-      entityName: 'users',
-      entityId: user.user_id,
-      ip: req.ip,
-    });
-
-    const tokenBundle = await issueAuthTokens(user, { res });
-    return res.json({
-      data: {
-        token: tokenBundle.token,
-        accessToken: tokenBundle.accessToken,
-        refreshToken: tokenBundle.refreshToken,
-        user: await users.getFullProfile(user.user_id),
-      },
-    });
+    await audit.log({ actorId: user.user_id, action: 'LOGIN_GOOGLE', entityName: 'users', entityId: user.user_id, ip: req.ip });
+    return { user, created: false };
   }
 
-  // 3. New User via Google OAuth
-  // Lecture 16 Slide 21: "Google proves identity; your app decides access and assigns roles."
-  const assignedRole = role === 'ADMIN' ? 'ALUMNI' : role; // Non-admin self-registration restriction
-  const selectedDeptId = deptId || 1; // Fallback to first department
+  // New user. "Google proves identity; your app decides access and assigns roles."
+  const assignedRole = role === 'STUDENT' ? 'STUDENT' : 'ALUMNI'; // never ADMIN via Google
+  if (!deptId || !(await departments.findById(deptId))) {
+    throw ApiError.badRequest(NEW_GOOGLE_USER_MESSAGE, [{ location: 'body', field: 'deptId', message: 'Department is required for new accounts' }]);
+  }
 
   const userId = await withTransaction(async (client) => {
     const newId = await users.createUserWithOAuth(client, {
@@ -266,14 +251,14 @@ async function googleAuth(req, res) {
     });
 
     const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    const enrollmentNo = req.valid.body.enrollmentNo || `G-${Date.now().toString().slice(-6)}-${randomSuffix}`;
+    const enrollmentNo = profile.enrollmentNo || `G-${Date.now().toString().slice(-6)}-${randomSuffix}`;
 
     if (assignedRole === 'ALUMNI') {
       await users.createAlumniProfile(client, newId, {
-        deptId: selectedDeptId,
+        deptId,
         enrollmentNo,
-        degree: req.valid.body.degree || 'B.Tech',
-        graduationYear: req.valid.body.graduationYear || new Date().getFullYear(),
+        degree: profile.degree || 'B.Tech',
+        graduationYear: profile.graduationYear || new Date().getFullYear(),
         photoUrl: identity.avatarUrl,
       });
 
@@ -288,10 +273,10 @@ async function googleAuth(req, res) {
       );
     } else {
       await users.createStudentProfile(client, newId, {
-        deptId: selectedDeptId,
+        deptId,
         enrollmentNo,
-        currentSemester: req.valid.body.currentSemester || 1,
-        expectedGradYear: req.valid.body.expectedGradYear || new Date().getFullYear() + 4,
+        currentSemester: profile.currentSemester || 1,
+        expectedGradYear: profile.expectedGradYear || new Date().getFullYear() + 4,
       });
     }
 
@@ -300,23 +285,23 @@ async function googleAuth(req, res) {
     return newId;
   });
 
-  await audit.log({
-    actorId: userId,
-    action: 'REGISTER_GOOGLE',
-    entityName: 'users',
-    entityId: userId,
-    ip: req.ip,
-  });
+  await audit.log({ actorId: userId, action: 'REGISTER_GOOGLE', entityName: 'users', entityId: userId, ip: req.ip });
+  return { user: await users.findById(userId), created: true };
+}
 
-  const newUser = await users.findById(userId);
-  const tokenBundle = await issueAuthTokens(newUser, { res });
+// POST /api/auth/oauth/google: sign in with a Google ID token (or code) sent as JSON
+async function googleAuth(req, res) {
+  const { idToken, code, role, deptId, ...profile } = req.valid.body;
+  const identity = await oauthService.verifyGoogleIdentity({ idToken, code });
+  const { user, created } = await signInWithGoogle(identity, { role, deptId, profile }, req);
 
-  res.status(201).json({
+  const tokenBundle = await issueAuthTokens(user, { res });
+  res.status(created ? 201 : 200).json({
     data: {
       token: tokenBundle.token,
       accessToken: tokenBundle.accessToken,
       refreshToken: tokenBundle.refreshToken,
-      user: await users.getFullProfile(userId),
+      user: await users.getFullProfile(user.user_id),
     },
   });
 }
@@ -332,51 +317,65 @@ const oauthStateCookieOptions = () => ({
   maxAge: 10 * 60 * 1000,
 });
 
-// GET /api/auth/oauth/google (URL Generator)
+// Local demo only: with MOCK_OAUTH=true (never in production) the button skips Google and
+// completes a simulated Google sign-in through the same callback.
+const simulateGoogle = () => env.NODE_ENV === 'development' && process.env.MOCK_OAUTH === 'true';
+
+// GET /api/auth/oauth/google?role=ALUMNI&deptId=3: starts the redirect to Google.
+// role and deptId are only used if this Google account is new; they ride along in the state cookie.
 function googleRedirect(req, res) {
   const state = crypto.randomBytes(16).toString('hex');
-  res.cookie(OAUTH_STATE_COOKIE, state, oauthStateCookieOptions());
+  const role = req.query.role === 'STUDENT' ? 'STUDENT' : 'ALUMNI';
+  const deptId = Number.parseInt(req.query.deptId, 10) || null;
+  res.cookie(OAUTH_STATE_COOKIE, JSON.stringify({ state, role, deptId }), oauthStateCookieOptions());
 
-  const url = oauthService.getGoogleAuthUrl({
-    state,
-    redirectUri: req.query.redirectUri,
-  });
+  const url = simulateGoogle()
+    ? `/api/auth/oauth/google/callback?state=${state}&code=${encodeURIComponent(
+        'test_code_email=demo.google@gmail.com&name=Google Demo User&sub=g_demo_user'
+      )}`
+    : oauthService.getGoogleAuthUrl({ state });
   if (req.query.format === 'json') {
     return res.json({ data: { url } });
   }
   res.redirect(url);
 }
 
-// GET /api/auth/oauth/google/callback
+// GET /api/auth/oauth/google/callback: Google sends the browser back here with ?code&state.
+// Success sets the HttpOnly refresh cookie and returns to the app, which then calls /auth/refresh
+// for an access token, so no token ever appears in the URL. Errors go back to the login page.
 async function googleCallback(req, res) {
   const { code, state } = req.query;
-  const expectedState = req.cookies?.[OAUTH_STATE_COOKIE];
+  let saved = {};
+  try {
+    saved = JSON.parse(req.cookies?.[OAUTH_STATE_COOKIE] || '{}');
+  } catch {
+    saved = {};
+  }
   res.clearCookie(OAUTH_STATE_COOKIE, { ...oauthStateCookieOptions(), maxAge: undefined }); // one use only
 
-  const stateOk =
-    typeof state === 'string' &&
-    typeof expectedState === 'string' &&
-    state.length === expectedState.length &&
-    crypto.timingSafeEqual(Buffer.from(state), Buffer.from(expectedState));
-  if (!stateOk) {
-    throw ApiError.badRequest('Invalid or missing OAuth state. Please start Google sign-in again.');
+  try {
+    const stateOk =
+      typeof state === 'string' &&
+      typeof saved.state === 'string' &&
+      state.length === saved.state.length &&
+      crypto.timingSafeEqual(Buffer.from(state), Buffer.from(saved.state));
+    if (!stateOk) {
+      throw ApiError.badRequest('Invalid or missing OAuth state. Please start Google sign-in again.');
+    }
+    if (!code) {
+      throw ApiError.badRequest('Authorization code missing from Google redirect callback');
+    }
+
+    const identity = await oauthService.verifyGoogleIdentity({ code });
+    const { user } = await signInWithGoogle(identity, { role: saved.role, deptId: saved.deptId }, req);
+    await issueAuthTokens(user, { res });
+    res.redirect('/#/auth?google=done');
+  } catch (err) {
+    if (!(err instanceof ApiError)) throw err;
+    // A first-time Google user lands on Create Account, where role and department are chosen.
+    const needsSignup = err.details?.some((d) => d.field === 'deptId');
+    res.redirect(`/#/auth?${needsSignup ? 'mode=register&' : ''}google_error=${encodeURIComponent(err.message)}`);
   }
-
-  if (!code) {
-    throw ApiError.badRequest('Authorization code missing from Google redirect callback');
-  }
-
-  const identity = await oauthService.verifyGoogleIdentity({ code });
-  let user = (await users.findByGoogleId(identity.googleId)) || (await users.findByEmail(identity.email));
-
-  if (!user) {
-    // Redirect to frontend registration flow with pre-filled Google info
-    const redirectUrl = `/#/auth?mode=register&email=${encodeURIComponent(identity.email)}&name=${encodeURIComponent(identity.fullName)}&googleId=${encodeURIComponent(identity.googleId)}`;
-    return res.redirect(redirectUrl);
-  }
-
-  const tokenBundle = await issueAuthTokens(user, { res });
-  res.redirect(`/#/?token=${encodeURIComponent(tokenBundle.token)}`);
 }
 
 // PATCH /api/auth/password
