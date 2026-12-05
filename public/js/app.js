@@ -276,7 +276,7 @@ async function router() {
   document.body.classList.toggle('page-auth', path === '#/auth');
 
   // Protect private routes
-  if (!auth.isAuthenticated() && !['#/', '#/auth', '#/directory', '#/campaigns', '#/jobs', '#/events', '#/stories', '#/surveys', '#/feedback'].includes(path)) {
+  if (!auth.isAuthenticated() && !['#/', '#/auth', '#/campaigns', '#/jobs', '#/events', '#/stories', '#/surveys'].includes(path)) {
     window.location.hash = '#/auth';
     return;
   }
