@@ -53,7 +53,7 @@ export async function renderAuth(container) {
           </div>
 
           <form id="auth-form" style="display: flex; flex-direction: column;">
-            <div id="auth-error" class="badge badge-danger" style="display: none; padding: 10px 14px; margin-bottom: 16px; width: 100%; border-radius: var(--radius-sm); font-size: 13px;"></div>
+            <div id="auth-error" class="badge badge-danger" style="display: none; white-space: normal; line-height: 1.5; padding: 10px 14px; margin-bottom: 16px; width: 100%; border-radius: var(--radius-sm); font-size: 13px;"></div>
 
             ${
               !isLogin
@@ -129,7 +129,7 @@ export async function renderAuth(container) {
                 <label class="label" style="margin: 0;">Password</label>
                 ${isLogin ? '<span class="small muted" style="font-size:12px;">Default Demo: Alumni@123</span>' : ''}
               </div>
-              <input type="password" name="password" id="password-field" class="input" required minlength="8" placeholder="••••••••" />
+              <input type="password" name="password" id="password-field" class="input" required minlength="8" placeholder="${isLogin ? '••••••••' : '8+ characters, with a letter and a number'}" />
             </div>
 
             <button type="submit" id="submit-btn" class="btn btn-primary" style="width: 100%; margin-top: var(--space-3); height: 44px;">
@@ -183,7 +183,14 @@ export async function renderAuth(container) {
         if (!isLogin) {
           params.set('role', role);
           const dept = container.querySelector('select[name="deptId"]')?.value;
-          if (dept) params.set('deptId', dept);
+          // Without a department a new account is only bounced back here, so say so before leaving.
+          if (!dept) {
+            const errBox = container.querySelector('#auth-error');
+            errBox.textContent = 'Choose your department first, then click Continue with Google.';
+            errBox.style.display = 'block';
+            return;
+          }
+          params.set('deptId', dept);
         }
         googleBtn.disabled = true;
         googleBtn.textContent = 'Redirecting to Google...';
@@ -237,7 +244,10 @@ export async function renderAuth(container) {
         window.location.hash = '#/';
         window.dispatchEvent(new CustomEvent('auth-changed'));
       } catch (err) {
-        errBox.textContent = err.message || 'Authentication failed. Please check credentials.';
+        // Validation errors carry the reason per field; "Validation failed" alone tells the user nothing.
+        errBox.textContent = Array.isArray(err.details)
+          ? err.details.map((d) => `${d.field}: ${d.message}`).join('. ')
+          : err.message || 'Authentication failed. Please check credentials.';
         errBox.style.display = 'block';
       } finally {
         submitBtn.disabled = false;

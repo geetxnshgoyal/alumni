@@ -48,6 +48,9 @@ async function register(req, res) {
       );
     }
     return newId;
+  }).catch((err) => {
+    if (err.code === '23505' && err.constraint?.includes('enrollment_no')) throw ApiError.conflict('This enrollment number is already registered');
+    throw err;
   });
 
   await audit.log({ actorId: userId, action: 'REGISTER', entityName: 'users', entityId: userId, ip: req.ip });
