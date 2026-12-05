@@ -1,5 +1,7 @@
 const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '../../.env'), quiet: true });
+// .env.local (local copy of the Render settings) wins over .env; tests use .env only.
+const envFiles = process.env.NODE_ENV === 'test' ? ['.env'] : ['.env.local', '.env'];
+require('dotenv').config({ path: envFiles.map((f) => path.join(__dirname, '../..', f)), quiet: true });
 const { z } = require('zod');
 
 const schema = z.object({

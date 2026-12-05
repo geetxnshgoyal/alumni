@@ -6,6 +6,7 @@
   "private": true,
   "scripts": {
     "start": "node src/server.js",
+    "start:local": "npm run migrate && node src/server.js",
     "dev": "node --watch src/server.js",
     "db:create": "node src/db/create.js",
     "db:reset": "node src/db/reset.js && node src/db/migrate.js && node src/db/seed.js",
