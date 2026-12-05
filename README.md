@@ -106,7 +106,7 @@ GitHub Actions runs the same tests against a fresh PostgreSQL on every pull requ
 | `JWT_EXPIRES_IN` | no | Token lifetime, default `7d` |
 | `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN` | no | Access / refresh token lifetimes, default `15m` / `7d` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` | for Google sign-in | From Google Cloud Console. Without them, Google sign-in does not work |
-| `PAYMENT_GATEWAY_KEY_ID`, `PAYMENT_GATEWAY_KEY_SECRET` | no | Razorpay **test** keys. With both set, donations open Razorpay Checkout; otherwise the built-in simulator is used |
+| `PAYMENT_GATEWAY_KEY_ID`, `PAYMENT_GATEWAY_KEY_SECRET` | no | Razorpay keys (`rzp_test_` moves no money, `rzp_live_` charges for real). With both set, donations open Razorpay Checkout; otherwise the built-in simulator is used |
 | `PAYMENT_GATEWAY_WEBHOOK_SECRET` | no | Secret of the Razorpay webhook pointing at `/api/donations/webhook` (events `payment.captured`, `payment.failed`). Defaults to the key secret |
 | `CORS_ORIGIN` | no | Comma-separated origins allowed to call the API from another domain |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | no | First admin account created by `npm run seed` |

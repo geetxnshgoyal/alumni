@@ -91,13 +91,13 @@ export async function renderCampaigns(container) {
           </div>
 
           <div style="background: var(--info-bg); border: 1px solid var(--info-border); border-radius: var(--radius-sm); padding: 12px; margin-bottom: 24px; font-size: 13px; color: var(--info);">
-            <strong>Test-Mode Gateway Simulation:</strong> No live card charge will occur. The payment order and cryptographic HMAC signature will be validated in test mode.
+            <strong>Secure payment:</strong> the payment opens in Razorpay and its signature is verified on our server before the donation is recorded.
           </div>
 
           <div style="display: flex; gap: 12px;">
             <button type="button" id="cancel-modal-btn" class="btn btn-secondary" style="flex: 1;">Cancel</button>
             <button type="submit" id="submit-donation-btn" class="btn btn-primary" style="flex: 2;">
-              Proceed to Test Payment
+              Proceed to Payment
             </button>
           </div>
         </form>
@@ -419,7 +419,7 @@ export async function renderCampaigns(container) {
         amount: Math.round(order.amount * 100),
         currency: order.currency,
         name: 'GradLink',
-        description: 'Alumni campaign donation (test mode)',
+        description: 'Alumni campaign donation',
         handler: (r) => resolve({ gatewayPaymentId: r.razorpay_payment_id, signature: r.razorpay_signature }),
         modal: {
           ondismiss: async () => {
@@ -437,7 +437,7 @@ export async function renderCampaigns(container) {
     e.preventDefault();
     const btn = $('#submit-donation-btn');
     btn.disabled = true;
-    btn.textContent = 'Verifying in Test Mode...';
+    btn.textContent = 'Verifying payment...';
 
     const campaignId = Number($('#modal-campaign-id').value);
     const amount = Number($('#custom-amount').value);
@@ -469,7 +469,7 @@ export async function renderCampaigns(container) {
       toast(err.message || 'Payment initiation failed', 'error');
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Proceed to Test Payment';
+      btn.textContent = 'Proceed to Payment';
     }
   });
 

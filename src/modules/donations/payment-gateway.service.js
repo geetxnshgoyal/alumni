@@ -15,10 +15,10 @@ class PaymentGatewayService {
     this.keySecret = keySecret;
     // Razorpay signs webhooks with the secret typed in its Webhooks screen, not the API key secret.
     this.webhookSecret = process.env.PAYMENT_GATEWAY_WEBHOOK_SECRET || keySecret;
-    // Real Razorpay Checkout only when test keys are configured; live keys are ignored so no real money can move.
+    // Real Razorpay Checkout when keys are configured: rzp_test_ keys move no money, rzp_live_ keys charge for real.
     this.useRazorpay =
       process.env.NODE_ENV !== 'test' &&
-      Boolean(process.env.PAYMENT_GATEWAY_KEY_ID?.startsWith('rzp_test_') && process.env.PAYMENT_GATEWAY_KEY_SECRET);
+      Boolean(/^rzp_(test|live)_/.test(process.env.PAYMENT_GATEWAY_KEY_ID || '') && process.env.PAYMENT_GATEWAY_KEY_SECRET);
   }
 
   /**

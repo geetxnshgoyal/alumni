@@ -109,7 +109,7 @@ export async function renderHome(container) {
               </div>
               <div>
                 <strong style="display:block; color:var(--text); font-size:15px;">Alumni Giving & Campaigns</strong>
-                <span class="small muted">Test-mode donations, progress tracking & official 80G tax receipts</span>
+                <span class="small muted">Secure Razorpay donations, progress tracking & official 80G tax receipts</span>
               </div>
             </div>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
